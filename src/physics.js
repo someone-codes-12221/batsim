@@ -6,6 +6,7 @@ import {
   getAbilityHitDamage,
   getArchetype,
   getArchetypeContactDamage,
+  getArchetypeImpactStyle,
   getDetonateRadius,
   getFortifyReflectDamage,
   getScaleTier,
@@ -27,6 +28,9 @@ const FORTIFY_REFLECT_COOLDOWN = 0.25;
 const CLONE_CONTACT_DAMAGE = 5;
 const SHOCKWAVE_EFFECT_DURATION = 0.22;
 const MAX_IMPACT_PARTICLES = 60;
+const MAX_PARTICLE_POOL = 60;
+const MAX_IMPACT_DECALS = 35;
+const MAX_DECAL_POOL = 35;
 const MAX_FLOATING_TEXT = 25;
 const TRAIL_LENGTH = 6;
 const DASH_TRAIL_LENGTH = 10;
@@ -66,19 +70,149 @@ function updateBallAnimations(ball, dt) {
   ball.castPulseType = ball.castPulseTimer > 0 ? ball.castPulseType : null;
 }
 
-function spawnImpactParticles(state, x, y, color = "#C9CDD4", count = 8, force = 1) {
-  for (let i = 0; i < count && state.particles.length < MAX_IMPACT_PARTICLES; i += 1) {
-    const angle = Math.PI * 2 * i / count + Math.random() * 0.22;
-    const speed = (38 + Math.random() * 78) * force;
-    state.particles.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
-      size: 2 + Math.random() * 2.5, life: 0.24 + Math.random() * 0.16,
-      maxLife: 0.4, color, shape: i % 2 ? "square" : "circle" });
+function acquireParticle(state) {
+  if (state.particles.length >= MAX_IMPACT_PARTICLES) {
+    const oldest = state.particles.shift();
+    if (state.particlePool.length < MAX_PARTICLE_POOL) state.particlePool.push(oldest);
+  }
+  return state.particlePool.pop() || {};
+}
+
+function recycleParticle(state, particle) {
+  if (state.particlePool.length < MAX_PARTICLE_POOL) state.particlePool.push(particle);
+}
+
+function spawnImpactParticles(state, x, y, color = "#C9CDD4", count = 8, force = 1, sourceBall = null, targetBall = null) {
+  const style = sourceBall ? getArchetypeImpactStyle(sourceBall.archetypeId) : "shard";
+  for (let i = 0; i < count; i += 1) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = (style === "electric" ? 100 + Math.random() * 145 : 42 + Math.random() * 108) * force;
+    let shape = "shard";
+    let particleColor = color;
+    let life = 0.25 + Math.random() * 0.2;
+    let size = 3 + Math.random() * 5;
+    if (style === "ice") {
+      shape = i % 3 === 0 ? "flake" : "ice";
+      particleColor = "#E5E7EB";
+      life = 0.34 + Math.random() * 0.24;
+      size = 4 + Math.random() * 6;
+    } else if (style === "siphon") {
+      shape = "droplet";
+      particleColor = "#8E5B7C";
+      life = 0.42 + Math.random() * 0.16;
+      size = 3 + Math.random() * 3;
+    } else if (style === "electric") {
+      shape = "electric";
+      particleColor = "#C4A455";
+      life = 0.18 + Math.random() * 0.13;
+      size = 4 + Math.random() * 4;
+    } else if (style === "ghost") {
+      shape = "ghost";
+      particleColor = "#7773A8";
+      life = 0.38 + Math.random() * 0.22;
+      size = 4 + Math.random() * 5;
+    } else if (style === "bubble") {
+      shape = "bubble";
+      particleColor = "#C8B58E";
+      life = 0.2 + Math.random() * 0.12;
+      size = 2 + Math.random() * 3;
+    } else {
+      shape = i % 4 === 0 ? "spark" : "shard";
+      particleColor = sourceBall?.color || color;
+    }
+
+    const particle = acquireParticle(state);
+    let vx = Math.cos(angle) * speed;
+    let vy = Math.sin(angle) * speed;
+    if (style === "siphon" && sourceBall) {
+      const dx = sourceBall.x - x, dy = sourceBall.y - y;
+      const length = Math.hypot(dx, dy) || 1;
+      vx += dx / length * speed * 0.55;
+      vy += dy / length * speed * 0.55;
+    }
+    Object.assign(particle, {
+      x, y, vx, vy, size, baseSize: size, life, maxLife: life,
+      age: 0, color: particleColor, shape, rotation: angle,
+      spin: (Math.random() - 0.5) * (style === "electric" ? 22 : 17),
+      drag: 0.95, homeId: style === "siphon" ? sourceBall?.id || 0 : 0,
+      flakeTimer: style === "ice" ? 0.04 + Math.random() * 0.06 : 0,
+      jitter: 2 + Math.random() * 4
+    });
+    state.particles.push(particle);
   }
 }
+
+function spawnIceFlake(state, x, y, color) {
+  const particle = acquireParticle(state);
+  Object.assign(particle, {
+    x, y, vx: (Math.random() - 0.5) * 22, vy: 8 + Math.random() * 18,
+    size: 1.5 + Math.random() * 1.8, baseSize: 2, life: 0.15,
+    maxLife: 0.15, age: 0, color: color || "#E5E7EB",
+    shape: "flake", rotation: Math.random() * Math.PI,
+    spin: (Math.random() - 0.5) * 4, drag: 0.95, homeId: 0,
+    flakeTimer: 0, jitter: 0
+  });
+  state.particles.push(particle);
+}
+
+function createImpactDecal(state, x, y, angle, length, width, life, type) {
+  if (state.impactDecals.length >= MAX_IMPACT_DECALS) {
+    const oldest = state.impactDecals.shift();
+    if (state.decalPool.length < MAX_DECAL_POOL) state.decalPool.push(oldest);
+  }
+  const decal = state.decalPool.pop() || {};
+  Object.assign(decal, {
+    x, y, angle, length, width, life, maxLife: life,
+    type: type || "skid",
+    color: type === "scratch" ? "#1A1C22" : "#252A32"
+  });
+  state.impactDecals.push(decal);
+}
+
+function spawnSkidDecal(state, x, y, angle, force = 1, duration = 2.1) {
+  const length = (25 + Math.random() * 22) * Math.min(1.8, force);
+  createImpactDecal(
+    state, x + (Math.random() - 0.5) * 8, y + (Math.random() - 0.5) * 8,
+    angle + (Math.random() - 0.5) * 0.16, length,
+    1.5 + Math.random() * 2, duration, "skid"
+  );
+}
+
+function spawnWallScratches(state, ball, normalX, normalY) {
+  const impactSpeed = Math.hypot(ball.vx, ball.vy);
+  if (impactSpeed < 225) return;
+  const count = 3 + Math.floor(Math.random() * 3);
+  const wallAngle = normalX !== 0 ? Math.PI / 2 : 0;
+  for (let i = 0; i < count; i += 1) {
+    const along = (Math.random() - 0.5) * ball.radius * 1.4;
+    const x = ball.x - normalX * (ball.radius - 1) + (normalX === 0 ? along : 0);
+    const y = ball.y - normalY * (ball.radius - 1) + (normalY === 0 ? along : 0);
+    createImpactDecal(
+      state, x, y, wallAngle + (Math.random() - 0.5) * 0.8,
+      4 + Math.random() * 5, 0.8 + Math.random() * 0.8,
+      12 + Math.random() * 8, "scratch"
+    );
+  }
+}
+
+function triggerImpactCamera(state, strength = 4, duration = 0.12) {
+  state.shakeTimer = Math.max(state.shakeTimer, duration);
+  state.shakeStrength = Math.max(state.shakeStrength, strength);
+  state.shakePhase = Math.random() * Math.PI * 2;
+  state.vignetteTimer = 0.12;
+  state.vignetteStrength = Math.max(state.vignetteStrength || 0, Math.min(1, strength / 5));
+  state.cameraPunchTimer = 0.12;
+}
+
 function spawnCombatText(state, x, y, value, color = "#E5E7EB", heavy = false) {
   if (state.floatingTexts.length >= MAX_FLOATING_TEXT) state.floatingTexts.splice(0, 1);
+  const life = 0.72;
   state.floatingTexts.push({
-    x, y, text: value, color, size: heavy ? 22 : 18, life: 0.72, maxLife: 0.72
+    x, y, text: value, color, size: heavy ? 24 : 18,
+    life, maxLife: life, vx: (Math.random() - 0.5) * 28,
+    vy: -25 - Math.random() * 14,
+    curve: (Math.random() - 0.5) * 58,
+    curvePhase: Math.random() * Math.PI * 2
   });
 }
 function queueHpDelta(state, ball, amount, type) {
