@@ -783,7 +783,7 @@ function explodePrimedClone(state, owner, target, clone, dx, dy) {
     elapsed: 0,
     duration: 0.28,
     color: "#C8C4B8",
-    magnitude: 1 + 0.1 * (state.scaleTier || 0)
+    magnitude: Math.min(1.8, radius / 90)
   });
 
   const hitRadius = radius + target.radius;
@@ -792,7 +792,7 @@ function explodePrimedClone(state, owner, target, clone, dx, dy) {
   spawnSkidDecal(state, clone.x, clone.y, Math.atan2(owner.vy, owner.vx) + Math.PI, 1.4, 2.4);
   state.hitStopTimer = Math.max(state.hitStopTimer, 0.045);
   emitAudio(state, "detonate");
-  if (dx * dx + dy * dy <= hitRadius * hitRadius) {
+  if (dx * dx + dy * dy <= hitRadius * hitRadius && target.status.phaseTimer <= 0) {
     dealDamage(state, owner, target, 8, true, "ability");
     upgradeAbilityStats(state, owner, [
       { key: "detonateRadius", amount: 15, cap: 175 }
@@ -950,7 +950,7 @@ function updateClones(state, dt, width, height) {
     const hitRadius = target.radius + clone.radius;
     if (dx * dx + dy * dy <= hitRadius * hitRadius) {
       dealDamage(state, owner, target, CLONE_CONTACT_DAMAGE, false, "ability");
-      registerMitosisTrigger(state, owner);
+      if (target.status.phaseTimer <= 0) registerMitosisTrigger(state, owner);
       addCombatEffect(state, {
         type: "clone-burst",
         x: clone.x,
