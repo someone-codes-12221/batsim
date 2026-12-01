@@ -565,6 +565,13 @@ export function getFortifyReflectDamage(state) {
   return FORTIFY_REFLECT_DAMAGE + 2 * (state?.scaleTier || 0);
 }
 
+export function getScaleTier(elapsed = 0) {
+  return Math.max(
+    0,
+    Math.min(MAX_SCALE_TIER, Math.floor((elapsed + 1e-8) / SCALE_INTERVAL_SECONDS))
+  );
+}
+
 export function getDetonateRadius(scaleTier = 0) {
   return DETONATE_RADIUS + 20 * Math.max(0, Math.min(MAX_SCALE_TIER, scaleTier));
 }
