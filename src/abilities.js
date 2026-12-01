@@ -535,6 +535,20 @@ export function getArchetype(archetypeId) {
   return ARCHETYPES[archetypeId] ?? ARCHETYPES.vanguard;
 }
 
+// Small, renderer-friendly metadata for the five existing fighter silhouettes.
+// Keep geometry counts bounded so these details stay cheap to draw each frame.
+export function getFighterVisualProfile(archetypeId, scaleTier = 0) {
+  const tier = Math.max(0, Math.min(MAX_SCALE_TIER, scaleTier));
+  const profiles = {
+    vanguard: { accessory: "directional-visor", shieldBrackets: 4 },
+    frost: { accessory: "orbiting-shards", orbitingShards: 3 },
+    leech: { accessory: "crescent-fangs", fangs: 2 },
+    splitter: { accessory: "nucleus-dots", nucleusDots: 2 + tier },
+    titan: { accessory: "segmented-plates", armorPlates: 4 }
+  };
+  return profiles[archetypeId] ?? profiles.vanguard;
+}
+
 export function createAbilityStates(archetype) {
   return archetype.abilities.map((definition) => ({
     id: definition.id,
