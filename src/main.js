@@ -226,6 +226,11 @@ function openSelector() {
 
 function cancelSelector() {
   if (!selectorWasRunning) return;
+  selectedFighters = {
+    one: state.balls[0].archetypeId,
+    two: state.balls[1].archetypeId
+  };
+  updateRosterPreview();
   elements.selector.hidden = true;
   gameStarted = true;
   previousFrameTime = 0;
