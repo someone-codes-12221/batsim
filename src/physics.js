@@ -12,7 +12,7 @@ import {
   updateAbilities,
   updateCombatWinner,
   healBall
-} from "./abilities.js?v=6";
+} from "./abilities.js?v=7";
 
 export const ARENA_WIDTH = 540;
 export const ARENA_HEIGHT = 540;
