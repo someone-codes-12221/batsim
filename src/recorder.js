@@ -25,6 +25,8 @@ export function createMatchRecorder({
   arenaCanvas,
   getState,
   getAudioStream,
+  startRecordingAudio,
+  stopRecordingAudio,
   getArchetype,
   getAbilityHudStat,
   onStateChange = () => {},
@@ -260,6 +262,7 @@ export function createMatchRecorder({
 
   function finalizeRecording(activeRecorder) {
     if (activeRecorder !== mediaRecorder) return;
+    stopRecordingAudio?.();
     const mimeType = activeRecorder.mimeType ||
       chunks.find((chunk) => chunk.type)?.type ||
       "video/webm";
@@ -270,7 +273,7 @@ export function createMatchRecorder({
     cleanup();
   }
 
-  function start() {
+  async function start() {
     if (isRecording || mediaRecorder) return false;
 
     const Recorder = window.MediaRecorder;
@@ -281,8 +284,13 @@ export function createMatchRecorder({
 
     try {
       canvasStream = frameCanvas.captureStream(VIDEO_FPS);
-      const audioStream = typeof getAudioStream === "function" ? getAudioStream() : null;
-      const sourceAudioTracks = audioStream?.getAudioTracks?.() || [];
+      if (typeof startRecordingAudio !== "function") {
+        throw new Error("Recording audio carrier is unavailable.");
+      }
+      const audioStream = await startRecordingAudio();
+      const availableAudioStream = audioStream ||
+        (typeof getAudioStream === "function" ? getAudioStream() : null);
+      const sourceAudioTracks = availableAudioStream?.getAudioTracks?.() || [];
       clonedAudioTracks = sourceAudioTracks
         .filter((track) => track.readyState === "live")
         .map((track) => track.clone());
@@ -330,7 +338,7 @@ export function createMatchRecorder({
       });
 
       drawFrame();
-      activeRecorder.start(1000);
+      activeRecorder.start(100);
       isRecording = true;
       animationFrame = window.requestAnimationFrame(renderLoop);
       onStateChange(true);
@@ -338,6 +346,7 @@ export function createMatchRecorder({
     } catch (error) {
       isRecording = false;
       if (animationFrame) window.cancelAnimationFrame(animationFrame);
+      stopRecordingAudio?.();
       if (canvasStream) canvasStream.getTracks().forEach((track) => track.stop());
       clonedAudioTracks.forEach((track) => track.stop());
       if (combinedStream) combinedStream.getTracks().forEach((track) => track.stop());
