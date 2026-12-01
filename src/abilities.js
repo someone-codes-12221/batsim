@@ -742,7 +742,7 @@ export const ARCHETYPES = Object.freeze({
     abilities: Object.freeze([
       Object.freeze({
         id: "gravity-well", name: "Gravity Well", shortName: "WELL", cooldown: 4.5,
-        isActive: (ball, status) => Boolean(status.gravityWellActive),
+        isActive: (ball, status) => status.gravityWellTimer > 0,
         onCast: castGravityWell, onUpdate: updateGravityWellAbility
       }),
       Object.freeze({
