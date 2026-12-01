@@ -263,12 +263,24 @@ function updateDrainTether(context, abilityState, dt) {
 function castMitosis({ ball, state }) {
   const available = Math.max(0, MAX_CLONES - state.clones.length);
   const count = Math.min(2, available);
+  const towardCenter = Math.atan2(
+    state.height / 2 - ball.y,
+    state.width / 2 - ball.x
+  );
+  const offset = ball.radius + CLONE_RADIUS + 4;
+
   for (let index = 0; index < count; index += 1) {
-    const angle = Math.random() * Math.PI * 2;
-    const offset = ball.radius + CLONE_RADIUS + 4;
-    const x = Math.max(CLONE_RADIUS, Math.min(state.width - CLONE_RADIUS, ball.x + Math.cos(angle) * offset));
-    const y = Math.max(CLONE_RADIUS, Math.min(state.height - CLONE_RADIUS, ball.y + Math.sin(angle) * offset));
-    const launchAngle = angle + (index === 0 ? -0.5 : 0.5);
+    // Spawn the pair on separated inward-facing arcs so edge spawns stay clear.
+    const angle = towardCenter + (index === 0 ? -0.55 : 0.55);
+    const x = Math.max(
+      CLONE_RADIUS,
+      Math.min(state.width - CLONE_RADIUS, ball.x + Math.cos(angle) * offset)
+    );
+    const y = Math.max(
+      CLONE_RADIUS,
+      Math.min(state.height - CLONE_RADIUS, ball.y + Math.sin(angle) * offset)
+    );
+    const launchAngle = angle + (index === 0 ? -0.45 : 0.45);
     state.clones.push({
       id: state.nextCloneId++,
       ownerId: ball.id,
