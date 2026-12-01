@@ -705,7 +705,7 @@ export const ARCHETYPES = Object.freeze({
     abilities: Object.freeze([
       Object.freeze({
         id: "arc-bolt", name: "Arc Bolt", shortName: "ARC", cooldown: 3,
-        canCast: ({ ball, opponent }) => {
+        canCast: ({ ball, opponent, state }) => {
           const dx = opponent.x - ball.x, dy = opponent.y - ball.y;
           const range = VOLT_ARC_RANGE + 25 * (state.scaleTier || 0);
           return dx * dx + dy * dy <= range * range;
