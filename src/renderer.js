@@ -1,5 +1,3 @@
-import { ARENA_WIDTH, ARENA_HEIGHT } from "./physics.js";
-
 const ARENA_COLOR = "#14161B";
 const TEXT_COLOR = "#F0F1F3";
 
@@ -21,9 +19,10 @@ function drawBall(context, ball) {
 }
 
 export function renderArena(context, state) {
-  context.clearRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+  const { width, height } = context.canvas;
+  context.clearRect(0, 0, width, height);
   context.fillStyle = ARENA_COLOR;
-  context.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+  context.fillRect(0, 0, width, height);
 
   for (const ball of state.balls) {
     drawBall(context, ball);

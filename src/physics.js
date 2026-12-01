@@ -1,20 +1,23 @@
 export const ARENA_WIDTH = 540;
-export const ARENA_HEIGHT = 960;
+export const ARENA_HEIGHT = 540;
 export const FIXED_STEP = 1 / 120;
 
 const MIN_SPEED = 145;
 const MAX_SPEED = 360;
+const BASE_SPEED = 275;
 const CONTACT_DAMAGE = 5;
 const DAMAGE_COOLDOWN = 0.25;
 const BALL_RADIUS = 34;
 
-function makeBall(id, x, y, vx, vy, color, outline) {
+function makeBall(id, x, y, color, outline) {
+  const angle = Math.random() * Math.PI * 2;
+
   return {
     id,
     x,
     y,
-    vx,
-    vy,
+    vx: Math.cos(angle) * BASE_SPEED,
+    vy: Math.sin(angle) * BASE_SPEED,
     radius: BALL_RADIUS,
     hp: 100,
     maxHp: 100,
@@ -23,11 +26,11 @@ function makeBall(id, x, y, vx, vy, color, outline) {
   };
 }
 
-export function createInitialState() {
+export function createInitialState(width = ARENA_WIDTH, height = ARENA_HEIGHT) {
   return {
     balls: [
-      makeBall(1, 170, 280, 127, 254, "#B78470", "#D0A08D"),
-      makeBall(2, 370, 680, -127, -254, "#7D91A7", "#A6B5C6")
+      makeBall(1, width * 0.28, height * 0.28, "#B78470", "#D0A08D"),
+      makeBall(2, width * 0.72, height * 0.72, "#7D91A7", "#A6B5C6")
     ],
     damageCooldown: 0,
     elapsed: 0,
@@ -38,13 +41,7 @@ export function createInitialState() {
 function clampBallSpeed(ball) {
   const speed = Math.hypot(ball.vx, ball.vy);
 
-  if (!Number.isFinite(speed)) {
-    ball.vx = MIN_SPEED;
-    ball.vy = 0;
-    return;
-  }
-
-  if (speed < 0.0001) {
+  if (!Number.isFinite(speed) || speed < 0.0001) {
     ball.vx = MIN_SPEED;
     ball.vy = 0;
     return;
@@ -58,11 +55,11 @@ function clampBallSpeed(ball) {
   }
 }
 
-function resolveWallCollision(ball) {
+function resolveWallCollision(ball, width, height) {
   const left = ball.radius;
-  const right = ARENA_WIDTH - ball.radius;
+  const right = width - ball.radius;
   const top = ball.radius;
-  const bottom = ARENA_HEIGHT - ball.radius;
+  const bottom = height - ball.radius;
 
   if (ball.x < left) {
     ball.x = left;
@@ -131,7 +128,7 @@ function resolveBallCollision(state) {
   clampBallSpeed(b);
 }
 
-export function stepSimulation(state, deltaTime) {
+export function stepSimulation(state, deltaTime, width = ARENA_WIDTH, height = ARENA_HEIGHT) {
   if (!state || state.winner || !Number.isFinite(deltaTime) || deltaTime <= 0) {
     return;
   }
@@ -143,14 +140,14 @@ export function stepSimulation(state, deltaTime) {
     clampBallSpeed(ball);
     ball.x += ball.vx * deltaTime;
     ball.y += ball.vy * deltaTime;
-    resolveWallCollision(ball);
+    resolveWallCollision(ball, width, height);
     clampBallSpeed(ball);
   }
 
   resolveBallCollision(state);
 
-  // A final bounds pass keeps separation corrections safely inside the arena.
+  // Keep collision-separation corrections inside the current canvas bounds.
   for (const ball of state.balls) {
-    resolveWallCollision(ball);
+    resolveWallCollision(ball, width, height);
   }
 }
