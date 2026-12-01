@@ -5,9 +5,11 @@ import {
 } from "./physics.js?v=10";
 import { createHudCache, renderArena, renderHud } from "./renderer.js?v=9";
 import { ARCHETYPES, getAbilityHudStat, getArchetype } from "./abilities.js?v=5";
+import { createAudioController } from "./audio.js?v=1";
 
 const canvas = document.querySelector("#arena");
 const context = canvas?.getContext("2d");
+const audio = createAudioController();
 
 const elements = {
   hpOne: document.querySelector("#hpOne"),
@@ -26,6 +28,7 @@ const elements = {
   abilitiesTwo: document.querySelector("#abilitiesTwo"),
   roundStatus: document.querySelector("#roundStatus"),
   matchTimer: document.querySelector("#matchTimer"),
+  muteButton: document.querySelector("#muteButton"),
   resetButton: document.querySelector("#resetButton"),
   fightersButton: document.querySelector("#fightersButton"),
   selector: document.querySelector("#fighterSelector"),
@@ -288,6 +291,13 @@ elements.startFight.addEventListener("click", startFight);
 elements.cancelSelector.addEventListener("click", cancelSelector);
 elements.fightersButton.addEventListener("click", openSelector);
 elements.resetButton.addEventListener("click", resetSimulation);
+elements.muteButton.addEventListener("click", () => {
+  audio.unlock();
+  const muted = audio.setMuted(!audio.muted);
+  elements.muteButton.textContent = muted ? "Unmute" : "Mute";
+  elements.muteButton.setAttribute("aria-pressed", String(muted));
+});
+document.addEventListener("pointerdown", audio.unlock, { once: true });
 
 elements.selector.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && selectorWasRunning) {
@@ -313,6 +323,11 @@ function animate(timestamp) {
     }
   } else {
     accumulator = 0;
+  }
+
+  for (let index = state.audioEvents.length - 1; index >= 0; index -= 1) {
+    audio.play(state.audioEvents[index]);
+    state.audioEvents.splice(index, 1);
   }
 
   draw();
