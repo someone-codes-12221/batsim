@@ -67,6 +67,18 @@ const VORTEX_WELL_RADIUS = 85;
 const VORTEX_WELL_DURATION = 2.5;
 const VORTEX_REPULSE_RADIUS = 140;
 
+const ARCHETYPE_IMPACT_STYLES = Object.freeze({
+  frost: "ice",
+  leech: "siphon",
+  volt: "electric",
+  phantom: "ghost",
+  splitter: "bubble"
+});
+
+export function getArchetypeImpactStyle(archetypeId) {
+  return ARCHETYPE_IMPACT_STYLES[archetypeId] || "shard";
+}
+
 function clampPointToArena(x, y, radius, bounds) {
   return {
     x: Math.max(bounds.left + radius, Math.min(bounds.right - radius, x)),
@@ -394,13 +406,15 @@ function castDetonate({ ball, state }) {
   }
 }
 
-function castTitanShockwave({ ball }, abilityState) {
+function castTitanShockwave({ ball, state }, abilityState) {
+  const tier = state.scaleTier || 0;
   abilityState.effect = {
     type: "titan-shockwave",
     elapsed: 0,
     duration: TITAN_SHOCKWAVE_DURATION,
     radius: 0,
-    maxRadius: TITAN_SHOCKWAVE_RADIUS,
+    maxRadius: TITAN_SHOCKWAVE_RADIUS + 12 * tier,
+    magnitude: 1 + 0.12 * tier,
     hit: false
   };
 }
