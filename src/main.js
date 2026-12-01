@@ -2,7 +2,7 @@ import {
   FIXED_STEP,
   createInitialState,
   stepSimulation
-} from "./physics.js?v=12";
+} from "./physics.js?v=13";
 import { createHudCache, renderArena, renderHud } from "./renderer.js?v=11";
 import { ARCHETYPES, getAbilityHudStat, getArchetype } from "./abilities.js?v=6";
 import { createAudioController } from "./audio.js?v=2";
@@ -32,9 +32,27 @@ const elements = {
   abilitiesTwo: document.querySelector("#abilitiesTwo"),
   roundStatus: document.querySelector("#roundStatus"),
   matchTimer: document.querySelector("#matchTimer"),
+  suddenDeathIndicator: document.querySelector("#suddenDeathIndicator"),
   muteButton: document.querySelector("#muteButton"),
-  resetButton: document.querySelector("#resetButton"),
+  speedButton: document.querySelector("#speedButton"),
+  pauseButton: document.querySelector("#pauseButton"),
+  rematchButton: document.querySelector("#rematchButton"),
+  randomButton: document.querySelector("#randomButton"),
   fightersButton: document.querySelector("#fightersButton"),
+  victoryOverlay: document.querySelector("#victoryOverlay"),
+  victoryTitle: document.querySelector("#victoryTitle"),
+  victoryDuration: document.querySelector("#victoryDuration"),
+  victoryNameOne: document.querySelector("#victoryNameOne"),
+  victoryNameTwo: document.querySelector("#victoryNameTwo"),
+  victoryDamageOne: document.querySelector("#victoryDamageOne"),
+  victoryDamageTwo: document.querySelector("#victoryDamageTwo"),
+  victoryHealOne: document.querySelector("#victoryHealOne"),
+  victoryHealTwo: document.querySelector("#victoryHealTwo"),
+  victoryCastsOne: document.querySelector("#victoryCastsOne"),
+  victoryCastsTwo: document.querySelector("#victoryCastsTwo"),
+  victoryRematchButton: document.querySelector("#victoryRematchButton"),
+  victoryRandomButton: document.querySelector("#victoryRandomButton"),
+  victoryFightersButton: document.querySelector("#victoryFightersButton"),
   selector: document.querySelector("#fighterSelector"),
   selectorSlotOne: document.querySelector("#selectorSlotOne"),
   selectorSlotTwo: document.querySelector("#selectorSlotTwo"),
@@ -59,6 +77,10 @@ if (
 const fighterIds = Object.keys(ARCHETYPES);
 let selectedFighters = { one: "vanguard", two: "frost" };
 let activeSlot = "one";
+const speedValues = [0.5, 1, 1.5, 2];
+let speedIndex = 1;
+let paused = false;
+let selectorWasPaused = false;
 let state = createInitialState(canvas.width, canvas.height, selectedFighters.one, selectedFighters.two);
 let gameStarted = false;
 let selectorWasRunning = false;
@@ -227,6 +249,45 @@ function draw() {
   renderHud(state, hudCache, !gameStarted);
 }
 
+function updateSpeedButton() {
+  const speed = speedValues[speedIndex];
+  elements.speedButton.textContent = "SPEED " + speed + "×";
+  elements.speedButton.setAttribute("aria-label", "Simulation speed " + speed + " times. Activate to change speed.");
+}
+
+function updatePauseButton() {
+  elements.pauseButton.textContent = paused ? "RESUME" : "PAUSE";
+  elements.pauseButton.setAttribute("aria-pressed", String(paused));
+}
+
+function updateVictoryOverlay() {
+  if (!state.koOverlayReady || !elements.selector.hidden || !elements.victoryOverlay.hidden) return;
+
+  elements.victoryTitle.textContent = state.winnerId
+    ? state.winnerName.toUpperCase() + " WINS"
+    : "DRAW";
+  elements.victoryTitle.style.color = state.winnerColor || "#C9CDD4";
+  const totalSeconds = Math.floor(state.elapsed + 1e-8);
+  const duration = Math.floor(totalSeconds / 60) + ":" + String(totalSeconds % 60).padStart(2, "0");
+  elements.victoryDuration.textContent = "MATCH DURATION · " + duration;
+
+  const one = state.balls[0];
+  const two = state.balls[1];
+  const oneStats = one.stats;
+  const twoStats = two.stats;
+  elements.victoryNameOne.textContent = "P1 · " + one.name.toUpperCase();
+  elements.victoryNameTwo.textContent = "P2 · " + two.name.toUpperCase();
+  elements.victoryNameOne.style.color = one.color;
+  elements.victoryNameTwo.style.color = two.color;
+  elements.victoryDamageOne.textContent = String(Math.round(oneStats.damageDealt));
+  elements.victoryDamageTwo.textContent = String(Math.round(twoStats.damageDealt));
+  elements.victoryHealOne.textContent = String(Math.round(oneStats.healingDone));
+  elements.victoryHealTwo.textContent = String(Math.round(twoStats.healingDone));
+  elements.victoryCastsOne.textContent = String(oneStats.abilitiesCast);
+  elements.victoryCastsTwo.textContent = String(twoStats.abilitiesCast);
+  elements.victoryOverlay.hidden = false;
+}
+
 function startFight() {
   audio.unlock();
   for (const delta of [elements.hpDeltaOne, elements.hpDeltaTwo]) {
@@ -240,16 +301,30 @@ function startFight() {
     selectedFighters.two
   );
   gameStarted = true;
+  paused = false;
   elements.selector.hidden = true;
+  elements.victoryOverlay.hidden = true;
   accumulator = 0;
   previousFrameTime = 0;
+  updatePauseButton();
   buildAbilityBars();
   draw();
   elements.fightersButton.focus();
 }
 
+function randomMatch() {
+  const pool = fighterIds.slice();
+  const firstIndex = Math.floor(Math.random() * pool.length);
+  const first = pool.splice(firstIndex, 1)[0];
+  const second = pool[Math.floor(Math.random() * pool.length)];
+  selectedFighters = { one: first, two: second };
+  updateRosterPreview();
+  startFight();
+}
+
 function openSelector() {
   selectorWasRunning = gameStarted;
+  selectorWasPaused = paused;
   if (state) {
     selectedFighters = {
       one: state.balls[0].archetypeId,
@@ -257,6 +332,8 @@ function openSelector() {
     };
   }
   gameStarted = false;
+  accumulator = 0;
+  elements.victoryOverlay.hidden = true;
   elements.cancelSelector.hidden = !selectorWasRunning;
   activeSlot = "one";
   renderRoster();
@@ -274,17 +351,27 @@ function cancelSelector() {
   updateRosterPreview();
   elements.selector.hidden = true;
   gameStarted = true;
+  paused = selectorWasPaused;
+  accumulator = 0;
   previousFrameTime = 0;
+  updatePauseButton();
+  updateVictoryOverlay();
   elements.fightersButton.focus();
 }
 
-function resetSimulation() {
-  audio.unlock();
-  if (!gameStarted) {
-    openSelector();
-    return;
-  }
-  startFight();
+function togglePause() {
+  if (!gameStarted || !elements.selector.hidden || (!state.koOverlayReady && state.winner)) return;
+  paused = !paused;
+  accumulator = 0;
+  previousFrameTime = 0;
+  updatePauseButton();
+}
+
+function cycleSpeed() {
+  speedIndex = (speedIndex + 1) % speedValues.length;
+  accumulator = 0;
+  previousFrameTime = 0;
+  updateSpeedButton();
 }
 
 elements.selectorSlotOne.addEventListener("click", () => {
@@ -299,8 +386,14 @@ elements.selectorSlotTwo.addEventListener("click", () => {
 
 elements.startFight.addEventListener("click", startFight);
 elements.cancelSelector.addEventListener("click", cancelSelector);
+elements.speedButton.addEventListener("click", cycleSpeed);
+elements.pauseButton.addEventListener("click", togglePause);
+elements.rematchButton.addEventListener("click", startFight);
+elements.randomButton.addEventListener("click", randomMatch);
 elements.fightersButton.addEventListener("click", openSelector);
-elements.resetButton.addEventListener("click", resetSimulation);
+elements.victoryRematchButton.addEventListener("click", startFight);
+elements.victoryRandomButton.addEventListener("click", randomMatch);
+elements.victoryFightersButton.addEventListener("click", openSelector);
 elements.muteButton.addEventListener("click", () => {
   audio.unlock();
   const muted = audio.setMuted(!audio.muted);
@@ -323,6 +416,8 @@ elements.selector.addEventListener("keydown", (event) => {
 
 renderRoster();
 updateRosterPreview();
+updateSpeedButton();
+updatePauseButton();
 buildAbilityBars();
 draw();
 
@@ -331,11 +426,24 @@ function animate(timestamp) {
   const frameDelta = Math.min((timestamp - previousFrameTime) / 1000, 0.05);
   previousFrameTime = timestamp;
 
-  if (gameStarted && !state.winner) {
-    accumulator += frameDelta;
-    while (accumulator >= FIXED_STEP) {
-      stepSimulation(state, FIXED_STEP, canvas.width, canvas.height);
-      accumulator -= FIXED_STEP;
+  const matchActive = gameStarted && !paused &&
+    (!state.winner || state.koSlowRemaining > 0);
+  if (matchActive) {
+    const speed = speedValues[speedIndex];
+    // Keep each integration slice at or below 1/120s; faster match speeds
+    // increase the number of slices instead of enlarging dt.
+    const subdivisions = speed > 1 ? Math.ceil(speed) : 1;
+    const simulationStep = FIXED_STEP / subdivisions;
+    accumulator += frameDelta * speed;
+    while (accumulator + 1e-10 >= simulationStep) {
+      stepSimulation(
+        state,
+        simulationStep,
+        canvas.width,
+        canvas.height,
+        simulationStep / speed
+      );
+      accumulator -= simulationStep;
     }
   } else {
     accumulator = 0;
