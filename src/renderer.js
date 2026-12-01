@@ -3,27 +3,43 @@ import { getArchetype, getFighterVisualProfile } from "./abilities.js?v=8";
 const ARENA_COLOR = "#14161B";
 const TEXT_COLOR = "#F0F1F3";
 const TAU = Math.PI * 2;
+const VIGNETTE_CACHE = new WeakMap();
+const SHARD_POINTS = [[-0.52, -0.22], [0.36, -0.5], [0.18, 0.04], [0.48, 0.34], [-0.24, 0.52]];
+
+function drawShockwaveRings(context, x, y, radius, progress, color, magnitude = 1) {
+  const fade = Math.max(0, 1 - progress);
+  for (let ring = 0; ring < 3; ring += 1) {
+    const ringRadius = radius * (0.72 + ring * 0.14) + ring * 3;
+    context.beginPath();
+    context.arc(x, y, ringRadius, 0, TAU);
+    context.strokeStyle = color;
+    context.globalAlpha = fade * (0.62 - ring * 0.15) * magnitude;
+    context.lineWidth = Math.max(0.7, (3.8 - ring * 1.05) * fade);
+    context.stroke();
+  }
+}
 
 function drawAbilityEffects(context, state) {
   for (const ball of state.balls) {
     for (const ability of ball.abilities) {
       const effect = ability.effect;
       if (!effect || effect.radius <= 0) continue;
-      const fade = 1 - effect.elapsed / effect.duration;
-      const tint = effect.type === "titan-shockwave"
-        ? "158, 164, 174"
-        : "120, 151, 179";
-      context.beginPath();
-      context.arc(ball.x, ball.y, effect.radius, 0, TAU);
-      context.strokeStyle = "rgba(" + tint + ", " + (0.58 * fade) + ")";
-      context.lineWidth = effect.type === "titan-shockwave" ? 3 : 2;
-      context.globalAlpha = 1;
-      context.stroke();
+      const progress = Math.min(1, effect.elapsed / Math.max(0.001, effect.duration));
+      if (effect.type === "titan-shockwave") {
+        drawShockwaveRings(context, ball.x, ball.y, effect.radius, progress, "#B9C0CA", 1.05);
+      } else {
+        context.beginPath();
+        context.arc(ball.x, ball.y, effect.radius, 0, TAU);
+        context.strokeStyle = "#7897B3";
+        context.globalAlpha = 0.58 * (1 - progress);
+        context.lineWidth = 2;
+        context.stroke();
+      }
     }
   }
 
   for (const effect of state.effects) {
-    const progress = effect.elapsed / effect.duration;
+    const progress = Math.min(1, effect.elapsed / Math.max(0.001, effect.duration));
     if (effect.type === "volt-arc") {
       const dx = effect.targetX - effect.x;
       const dy = effect.targetY - effect.y;
@@ -54,13 +70,17 @@ function drawAbilityEffects(context, state) {
       context.setLineDash([]);
       continue;
     }
+    if (effect.type === "detonate") {
+      const radius = effect.radius * (0.35 + progress * 0.65);
+      drawShockwaveRings(context, effect.x, effect.y, radius, progress, "#C8C4B8", 0.95);
+      continue;
+    }
     const radius = effect.radius * Math.min(1, 0.35 + progress * 0.65);
     context.beginPath();
     context.arc(effect.x, effect.y, radius, 0, TAU);
-    const isDetonate = effect.type === "detonate";
-    context.strokeStyle = isDetonate ? "#C8C4B8" : effect.color;
-    context.globalAlpha = (isDetonate ? 0.78 : 0.6) * (1 - progress);
-    context.lineWidth = isDetonate ? 2.4 : 2;
+    context.strokeStyle = effect.color;
+    context.globalAlpha = 0.6 * (1 - progress);
+    context.lineWidth = 2;
     context.stroke();
   }
   context.globalAlpha = 1;
@@ -227,20 +247,110 @@ function drawTrails(context, state) {
   context.globalAlpha = 1;
 }
 
+function drawImpactDecals(context, state) {
+  for (const decal of state.impactDecals) {
+    const fade = decal.type === "scratch"
+      ? Math.min(1, decal.life / 3)
+      : Math.min(1, decal.life / 0.24);
+    context.save();
+    context.translate(decal.x, decal.y);
+    context.rotate(decal.angle);
+    context.globalAlpha = (decal.type === "scratch" ? 0.72 : 0.48) * fade;
+    context.fillStyle = decal.color;
+    if (decal.type === "scratch") {
+      context.fillRect(-decal.length * 0.5, -decal.width * 0.5, decal.length, decal.width);
+      context.fillRect(-decal.length * 0.32, decal.width * 0.7, decal.length * 0.55, Math.max(0.55, decal.width * 0.45));
+    } else {
+      context.beginPath();
+      context.moveTo(-decal.length * 0.5, -decal.width * 0.2);
+      context.lineTo(decal.length * 0.32, -decal.width * 0.5);
+      context.lineTo(decal.length * 0.5, 0);
+      context.lineTo(decal.length * 0.22, decal.width * 0.35);
+      context.closePath();
+      context.fill();
+    }
+    context.restore();
+  }
+}
+
+function drawParticleShard(context, particle, ice = false) {
+  const cosine = Math.cos(particle.rotation || 0);
+  const sine = Math.sin(particle.rotation || 0);
+  context.beginPath();
+  for (let i = 0; i < SHARD_POINTS.length; i += 1) {
+    const point = SHARD_POINTS[i];
+    const localX = point[0] * particle.size * (ice ? 1.2 : 1.45);
+    const localY = point[1] * particle.size * (ice ? 1.0 : 0.86);
+    const x = particle.x + localX * cosine - localY * sine;
+    const y = particle.y + localX * sine + localY * cosine;
+    if (i === 0) context.moveTo(x, y);
+    else context.lineTo(x, y);
+  }
+  context.closePath();
+  context.fill();
+  context.strokeStyle = "rgba(10, 11, 14, 0.45)";
+  context.lineWidth = 0.65;
+  context.stroke();
+}
+
 function drawImpactParticles(context, state) {
   for (const particle of state.particles) {
     const alpha = Math.max(0, particle.life / particle.maxLife);
-    context.globalAlpha = alpha * 0.82;
+    const size = particle.size;
+    context.globalAlpha = alpha * (particle.shape === "ghost" ? 0.42 : 0.84);
     context.fillStyle = particle.color;
-    if (particle.shape === "square") {
-      context.fillRect(particle.x - particle.size / 2, particle.y - particle.size / 2, particle.size, particle.size);
-    } else {
+    context.strokeStyle = particle.color;
+
+    if (particle.shape === "shard" || particle.shape === "ice") {
+      drawParticleShard(context, particle, particle.shape === "ice");
+    } else if (particle.shape === "spark") {
+      const cosine = Math.cos(particle.rotation || 0);
+      const sine = Math.sin(particle.rotation || 0);
       context.beginPath();
-      context.arc(particle.x, particle.y, particle.size / 2, 0, TAU);
+      context.moveTo(particle.x - cosine * size, particle.y - sine * size);
+      context.lineTo(particle.x + cosine * size, particle.y + sine * size);
+      context.lineWidth = Math.max(1, size * 0.28);
+      context.stroke();
+    } else if (particle.shape === "electric") {
+      const cosine = Math.cos(particle.rotation || 0);
+      const sine = Math.sin(particle.rotation || 0);
+      const points = [[-0.55, 0.12], [-0.12, -0.48], [0.02, -0.04], [0.5, -0.28], [0.12, 0.12], [0.44, 0.42]];
+      context.beginPath();
+      for (let i = 0; i < points.length; i += 1) {
+        const lx = points[i][0] * size, ly = points[i][1] * size;
+        const x = particle.x + lx * cosine - ly * sine;
+        const y = particle.y + lx * sine + ly * cosine;
+        if (i === 0) context.moveTo(x, y);
+        else context.lineTo(x, y);
+      }
+      context.lineWidth = 1.25;
+      context.stroke();
+    } else if (particle.shape === "droplet") {
+      context.beginPath();
+      context.ellipse(particle.x, particle.y, size * 0.42, size * 0.82, particle.rotation || 0, 0, TAU);
+      context.fill();
+    } else if (particle.shape === "ghost") {
+      context.beginPath();
+      context.arc(particle.x, particle.y, size * 0.6, 0, TAU);
+      context.fill();
+    } else if (particle.shape === "bubble") {
+      context.beginPath();
+      context.arc(particle.x, particle.y, size, 0, TAU);
+      context.globalAlpha *= 0.72;
+      context.lineWidth = 1.2;
+      context.stroke();
+    } else if (particle.shape === "flake") {
+      context.beginPath();
+      context.moveTo(particle.x, particle.y - size);
+      context.lineTo(particle.x + size * 0.65, particle.y);
+      context.lineTo(particle.x, particle.y + size);
+      context.lineTo(particle.x - size * 0.65, particle.y);
+      context.closePath();
       context.fill();
     }
   }
   context.globalAlpha = 1;
+  context.lineWidth = 1;
 }
 
 function drawFloatingText(context, state) {
@@ -248,13 +358,19 @@ function drawFloatingText(context, state) {
   context.textBaseline = "middle";
   context.lineJoin = "round";
   for (const item of state.floatingTexts) {
+    const progress = Math.max(0, 1 - item.life / item.maxLife);
+    const scale = 1 + 0.34 * Math.exp(-progress * 9);
+    context.save();
+    context.translate(item.x, item.y);
+    context.scale(scale, scale);
     context.globalAlpha = Math.max(0, item.life / item.maxLife);
-    context.font = "700 " + (item.size || 18) + "px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    context.font = "800 " + (item.size || 18) + "px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
     context.lineWidth = 3;
     context.strokeStyle = "#0D0E11";
-    context.strokeText(item.text, item.x, item.y);
+    context.strokeText(item.text, 0, 0);
     context.fillStyle = item.color;
-    context.fillText(item.text, item.x, item.y);
+    context.fillText(item.text, 0, 0);
+    context.restore();
   }
   context.globalAlpha = 1;
   context.lineWidth = 1;
