@@ -247,6 +247,7 @@ function draw() {
   updateAbilityStatLabels();
   renderArena(context, state);
   renderHud(state, hudCache, !gameStarted);
+  updateVictoryOverlay();
 }
 
 function updateSpeedButton() {
@@ -360,7 +361,7 @@ function cancelSelector() {
 }
 
 function togglePause() {
-  if (!gameStarted || !elements.selector.hidden || (!state.koOverlayReady && state.winner)) return;
+  if (!gameStarted || !elements.selector.hidden) return;
   paused = !paused;
   accumulator = 0;
   previousFrameTime = 0;
