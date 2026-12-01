@@ -229,6 +229,10 @@ function draw() {
 
 function startFight() {
   audio.unlock();
+  for (const delta of [elements.hpDeltaOne, elements.hpDeltaTwo]) {
+    delta.textContent = "";
+    delta.classList.remove("is-pulse-a", "is-pulse-b");
+  }
   state = createInitialState(
     canvas.width,
     canvas.height,
