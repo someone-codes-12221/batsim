@@ -40,23 +40,36 @@ function spawnImpactParticles(state, x, y, color = "#C9CDD4", count = 8, force =
       maxLife: 0.4, color, shape: i % 2 ? "square" : "circle" });
   }
 }
-function spawnCombatText(state, x, y, value, color = "#E5E7EB") {
+function spawnCombatText(state, x, y, value, color = "#E5E7EB", heavy = false) {
   if (state.floatingTexts.length >= MAX_FLOATING_TEXT) state.floatingTexts.splice(0, 1);
-  state.floatingTexts.push({ x, y, text: value, color, life: 0.72, maxLife: 0.72 });
+  state.floatingTexts.push({
+    x, y, text: value, color, size: heavy ? 22 : 18, life: 0.72, maxLife: 0.72
+  });
+}
+function queueHpDelta(state, ball, amount, type) {
+  if (!(amount > 0)) return;
+  if (state.hpEvents.length >= 24) state.hpEvents.splice(0, 1);
+  state.hpEvents.push({ targetId: ball.id, amount, type });
 }
 function emitAudio(state, type) {
   if (state.audioEvents.length >= 24) state.audioEvents.splice(0, 1);
   state.audioEvents.push({ type, id: state.nextAudioEventId++ });
 }
-function dealDamage(state, attacker, target, amount, heavy = false) {
+function dealDamage(state, attacker, target, amount, heavy = false, damageType = "contact") {
   const before = target.hp;
-  const applied = applyDamage(state, attacker, target, amount);
+  const applied = applyDamage(state, attacker, target, amount, damageType);
   if (applied > 0) {
+    const isHeavy = heavy || applied >= 10;
+    const textColor = damageType === "shield" ? "#C9974A"
+      : damageType === "ability" ? "#D96B6B" : "#E5E7EB";
     target.status.hitFlashTimer = 0.075;
-    spawnCombatText(state, target.x, target.y - target.radius - 8, "-" + Math.ceil(applied));
-    spawnImpactParticles(state, target.x, target.y, "#D6D9DE", 7, heavy ? 1.3 : 1);
-    state.hitStopTimer = Math.max(state.hitStopTimer, heavy ? 0.045 : 0.018);
-    if (heavy) { state.shakeTimer = Math.max(state.shakeTimer, 0.12); state.shakeStrength = Math.max(state.shakeStrength, 4); }
+    spawnCombatText(
+      state, target.x, target.y - target.radius - 8,
+      "-" + Math.ceil(applied), textColor, isHeavy
+    );
+    spawnImpactParticles(state, target.x, target.y, "#D6D9DE", 7, isHeavy ? 1.3 : 1);
+    state.hitStopTimer = Math.max(state.hitStopTimer, isHeavy ? 0.045 : 0.018);
+    if (isHeavy) { state.shakeTimer = Math.max(state.shakeTimer, 0.12); state.shakeStrength = Math.max(state.shakeStrength, 4); }
     if (target.hp <= 0 && before > 0) {
       state.shakeTimer = Math.max(state.shakeTimer, 0.18);
       state.shakeStrength = Math.max(state.shakeStrength, 5);
@@ -69,7 +82,10 @@ function healWithFeedback(state, ball, amount) {
   const before = ball.hp;
   healBall(ball, amount);
   const healed = ball.hp - before;
-  if (healed > 0) spawnCombatText(state, ball.x, ball.y - ball.radius - 8, "+" + Math.ceil(healed), "#7FA68A");
+  if (healed > 0) {
+    queueHpDelta(state, ball, healed, "heal");
+    spawnCombatText(state, ball.x, ball.y - ball.radius - 8, "+" + Math.ceil(healed), "#7FA68A");
+  }
 }
 
 function makeBall(id, x, y, archetypeId) {
@@ -164,6 +180,7 @@ export function createInitialState(
     effects: [],
     particles: [],
     floatingTexts: [],
+    hpEvents: [],
     audioEvents: [],
     hitStopTimer: 0,
     shakeTimer: 0,
@@ -267,7 +284,7 @@ function reflectFortifyDamage(state, defender, attacker) {
   ) return;
 
   defender.status.armorReflectCooldown = FORTIFY_REFLECT_COOLDOWN;
-  dealDamage(state, defender, attacker, getFortifyReflectDamage(state));
+  dealDamage(state, defender, attacker, getFortifyReflectDamage(state), false, "shield");
 }
 
 function resolveBallCollision(state) {
@@ -303,13 +320,13 @@ function resolveBallCollision(state) {
     const contactReady = state.damageCooldown <= 0;
 
     if (specialDamageToB !== null) {
-      dealDamage(state, a, b, specialDamageToB);
+      dealDamage(state, a, b, specialDamageToB, false, "ability");
     } else if (contactReady) {
       dealDamage(state, a, b, getArchetypeContactDamage(a));
     }
 
     if (specialDamageToA !== null) {
-      dealDamage(state, b, a, specialDamageToA);
+      dealDamage(state, b, a, specialDamageToA, false, "ability");
     } else if (contactReady) {
       dealDamage(state, b, a, getArchetypeContactDamage(b));
     }
@@ -380,7 +397,7 @@ function updateProjectiles(state, dt, width, height) {
     const dy = target.y - projectile.y;
     const hitRadius = target.radius + projectile.radius;
     if (dx * dx + dy * dy <= hitRadius * hitRadius) {
-      dealDamage(state, owner, target, projectile.damage);
+      dealDamage(state, owner, target, projectile.damage, false, "ability");
       if (projectile.type === "siphon") {
         healWithFeedback(state, owner, projectile.heal);
       } else if (projectile.slowDuration) {
@@ -412,7 +429,7 @@ function explodePrimedClone(state, owner, target, clone, dx, dy) {
   state.shakeStrength = Math.max(state.shakeStrength, 4);
   state.hitStopTimer = Math.max(state.hitStopTimer, 0.045);
   emitAudio(state, "detonate");
-  if (dx * dx + dy * dy <= hitRadius * hitRadius) dealDamage(state, owner, target, 8, true);
+  if (dx * dx + dy * dy <= hitRadius * hitRadius) dealDamage(state, owner, target, 8, true, "ability");
   updateCombatWinner(state);
 }
 
@@ -493,7 +510,7 @@ function updateClones(state, dt, width, height) {
     const dy = target.y - clone.y;
     const hitRadius = target.radius + clone.radius;
     if (dx * dx + dy * dy <= hitRadius * hitRadius) {
-      dealDamage(state, owner, target, CLONE_CONTACT_DAMAGE);
+      dealDamage(state, owner, target, CLONE_CONTACT_DAMAGE, false, "ability");
       addCombatEffect(state, {
         type: "clone-burst",
         x: clone.x,
@@ -550,7 +567,7 @@ export function stepSimulation(
     if (target.hp < beforeHp) {
       const damage = beforeHp - target.hp;
       target.status.hitFlashTimer = 0.075;
-      spawnCombatText(state, target.x, target.y - target.radius - 8, "-" + Math.ceil(damage));
+      spawnCombatText(state, target.x, target.y - target.radius - 8, "-" + Math.ceil(damage), "#D96B6B", damage >= 10);
       spawnImpactParticles(state, target.x, target.y, "#D6D9DE", 8, 1.2);
       state.hitStopTimer = Math.max(state.hitStopTimer, 0.045);
       state.shakeTimer = Math.max(state.shakeTimer, 0.12);
@@ -562,7 +579,11 @@ export function stepSimulation(
         emitAudio(state, "ko");
       }
     }
-    if (ball.hp > beforeSelfHp) spawnCombatText(state, ball.x, ball.y - ball.radius - 8, "+" + Math.ceil(ball.hp - beforeSelfHp), "#7FA68A");
+    if (ball.hp > beforeSelfHp) {
+      const healed = ball.hp - beforeSelfHp;
+      queueHpDelta(state, ball, healed, "heal");
+      spawnCombatText(state, ball.x, ball.y - ball.radius - 8, "+" + Math.ceil(healed), "#7FA68A");
+    }
     for (let i = 0; i < ball.abilities.length; i += 1) {
       if (beforeCooldowns[i] <= 0 && ball.abilities[i].cooldownRemaining > 0) {
         const id = ball.abilities[i].id;
