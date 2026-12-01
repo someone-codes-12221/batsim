@@ -1136,6 +1136,12 @@ function updateAbilityAmbientParticles(state, ball, opponent, dt) {
     }
   }
   if (!active) {
+    for (let index = 0; index < ball.abilities.length; index += 1) {
+      const ability = ball.abilities[index];
+      if (ability.effect || ability.flashTimer > 0) { active = true; break; }
+    }
+  }
+  if (!active) {
     status.ambientTimer = 0;
     return;
   }
