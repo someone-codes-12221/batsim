@@ -6,7 +6,9 @@ import {
   getAbilityHitDamage,
   getArchetype,
   getArchetypeContactDamage,
+  getDetonateRadius,
   getFortifyReflectDamage,
+  getScaleTier,
   updateAbilities,
   updateCombatWinner,
   healBall
@@ -18,7 +20,6 @@ export const FIXED_STEP = 1 / 120;
 
 const MIN_SPEED = 145;
 const MAX_SPEED = 360;
-const CONTACT_DAMAGE = 5;
 const CONTACT_DAMAGE_COOLDOWN = 0.25;
 const DASH_SPEED_MULTIPLIER = 2.3;
 const FORTIFY_REFLECT_COOLDOWN = 0.25;
@@ -117,6 +118,7 @@ export function createInitialState(
     nextCloneId: 1,
     damageCooldown: 0,
     elapsed: 0,
+    scaleTier: 0,
     winner: null
   };
 }
@@ -209,7 +211,7 @@ function reflectFortifyDamage(state, defender, attacker) {
   ) return;
 
   defender.status.armorReflectCooldown = FORTIFY_REFLECT_COOLDOWN;
-  applyDamage(state, defender, attacker, getFortifyReflectDamage());
+  applyDamage(state, defender, attacker, getFortifyReflectDamage(state));
 }
 
 function resolveBallCollision(state) {
@@ -240,13 +242,13 @@ function resolveBallCollision(state) {
     if (specialDamageToB !== null) {
       applyDamage(state, a, b, specialDamageToB);
     } else if (contactReady) {
-      applyDamage(state, a, b, getArchetypeContactDamage(a, CONTACT_DAMAGE));
+      applyDamage(state, a, b, getArchetypeContactDamage(a));
     }
 
     if (specialDamageToA !== null) {
       applyDamage(state, b, a, specialDamageToA);
     } else if (contactReady) {
-      applyDamage(state, b, a, getArchetypeContactDamage(b, CONTACT_DAMAGE));
+      applyDamage(state, b, a, getArchetypeContactDamage(b));
     }
 
     if (contactReady) state.damageCooldown = CONTACT_DAMAGE_COOLDOWN;
@@ -327,6 +329,25 @@ function updateProjectiles(state, dt, width, height) {
   }
 }
 
+function explodePrimedClone(state, owner, target, clone, dx, dy) {
+  const radius = getDetonateRadius(state.scaleTier);
+  addCombatEffect(state, {
+    type: "detonate",
+    x: clone.x,
+    y: clone.y,
+    radius,
+    elapsed: 0,
+    duration: 0.28,
+    color: "#C8C4B8"
+  });
+
+  const hitRadius = radius + target.radius;
+  if (dx * dx + dy * dy <= hitRadius * hitRadius) {
+    applyDamage(state, owner, target, 8);
+  }
+  updateCombatWinner(state);
+}
+
 function updateClones(state, dt, width, height) {
   const [first, second] = state.balls;
 
@@ -344,6 +365,39 @@ function updateClones(state, dt, width, height) {
     clone.lifeRemaining = Math.max(0, (clone.lifeRemaining ?? 8) - dt);
     if (clone.lifeRemaining <= 0) {
       state.clones.splice(index, 1);
+      continue;
+    }
+
+    if (clone.primed) {
+      let dx = target.x - clone.x;
+      let dy = target.y - clone.y;
+      const distance = Math.hypot(dx, dy);
+      const primeSpeed = CLONE_SPEED * 1.8;
+
+      if (distance > 0.0001) {
+        clone.vx = (dx / distance) * primeSpeed;
+        clone.vy = (dy / distance) * primeSpeed;
+      } else {
+        clone.vx = 0;
+        clone.vy = 0;
+      }
+
+      clone.primeTimer = Math.max(0, (clone.primeTimer ?? 0) - dt);
+      clone.x += clone.vx * dt;
+      clone.y += clone.vy * dt;
+      clone.x = Math.max(clone.radius, Math.min(width - clone.radius, clone.x));
+      clone.y = Math.max(clone.radius, Math.min(height - clone.radius, clone.y));
+
+      dx = target.x - clone.x;
+      dy = target.y - clone.y;
+      const distanceSquared = dx * dx + dy * dy;
+      const contactRadius = target.radius + clone.radius;
+      const touchedOpponent = distanceSquared <= contactRadius * contactRadius;
+
+      if (touchedOpponent || clone.primeTimer <= 0) {
+        explodePrimedClone(state, owner, target, clone, dx, dy);
+        state.clones.splice(index, 1);
+      }
       continue;
     }
 
@@ -408,6 +462,7 @@ export function stepSimulation(
   state.width = width;
   state.height = height;
   state.elapsed += dt;
+  state.scaleTier = getScaleTier(state.elapsed);
   state.damageCooldown = Math.max(0, state.damageCooldown - dt);
 
   for (let index = 0; index < state.balls.length; index += 1) {
