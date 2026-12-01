@@ -5,7 +5,7 @@ import {
 } from "./physics.js?v=18";
 import { createHudCache, renderArena, renderHud } from "./renderer.js?v=15";
 import { ARCHETYPES, getAbilityHudStat, getArchetype } from "./abilities.js?v=8";
-import { createAudioController, getAudioStream } from "./audio.js?v=4";
+import { createAudioController, getAudioStream } from "./audio.js?v=5";
 import { createMatchRecorder } from "./recorder.js?v=1";
 
 const canvas = document.querySelector("#arena");
@@ -137,7 +137,7 @@ function scheduleKoRecordingStop() {
   }, 1500);
 }
 
-function toggleRecording() {
+async function toggleRecording() {
   if (recorder.isRecording) {
     clearKoRecordStopTimer();
     recorder.stop({ save: true });
@@ -146,7 +146,7 @@ function toggleRecording() {
 
   audio.unlock();
   koRecordingHandled = false;
-  const started = recorder.start();
+  const started = await recorder.start();
   if (started && state.koOverlayReady) scheduleKoRecordingStop();
 }
 
