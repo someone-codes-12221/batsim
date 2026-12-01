@@ -19,7 +19,7 @@ function applyAbilityDamage(state, attacker, target, amount) {
   }
 }
 
-function castVanguard({ ball, opponent, archetype }) {
+function castVanguard({ ball, opponent }) {
   const dx = opponent.x - ball.x;
   const dy = opponent.y - ball.y;
   const distance = Math.hypot(dx, dy);
@@ -32,7 +32,6 @@ function castVanguard({ ball, opponent, archetype }) {
   ball.vy = directionY * dashSpeed;
   ball.ability.phase = "dash";
   ball.ability.phaseTimer = VANGUARD_DASH_SECONDS;
-  ball.ability.cooldownRemaining = archetype.cooldown;
   ball.ability.dashHit = false;
   ball.status.telegraphTimer = 0;
   ball.status.dashTimer = VANGUARD_DASH_SECONDS;
@@ -43,6 +42,7 @@ function updateVanguard(context) {
   const ability = ball.ability;
 
   if (ability.phase === "telegraph") {
+    ability.cooldownRemaining = Math.max(0, ability.cooldownRemaining - dt);
     ability.phaseTimer = Math.max(0, ability.phaseTimer - dt);
     ball.status.telegraphTimer = ability.phaseTimer;
 
@@ -70,6 +70,7 @@ function updateVanguard(context) {
 
   if (ability.cooldownRemaining <= 0) {
     ability.phase = "telegraph";
+    ability.cooldownRemaining = archetype.cooldown;
     ability.phaseTimer = VANGUARD_TELEGRAPH_SECONDS;
     ball.status.telegraphTimer = VANGUARD_TELEGRAPH_SECONDS;
   }
