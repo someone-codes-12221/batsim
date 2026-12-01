@@ -13,7 +13,7 @@ import {
   updateAbilities,
   updateCombatWinner,
   healBall
-} from "./abilities.js?v=8";
+} from "./abilities.js?v=9";
 
 export const ARENA_WIDTH = 540;
 export const ARENA_HEIGHT = 540;
@@ -293,8 +293,7 @@ function dealDamage(state, attacker, target, amount, heavy = false, damageType =
       spawnSkidDecal(state, (attacker.x + target.x) * 0.5, (attacker.y + target.y) * 0.5, angle, 1.2, 1.8 + Math.random() * 1.2);
     }
     if (target.hp <= 0 && before > 0) {
-      state.shakeTimer = Math.max(state.shakeTimer, 0.18);
-      state.shakeStrength = Math.max(state.shakeStrength, 5);
+      triggerImpactCamera(state, 5, 0.18);
       beginKnockout(state, target);
     }
   }
@@ -742,7 +741,7 @@ function explodePrimedClone(state, owner, target, clone, dx, dy) {
   });
 
   const hitRadius = radius + target.radius;
-  spawnImpactParticles(state, clone.x, clone.y, "#D7D4C9", 10, 1.35);
+  spawnImpactParticles(state, clone.x, clone.y, "#D7D4C9", 10, 1.35, owner, target);
   triggerImpactCamera(state, 4.5, 0.14);
   spawnSkidDecal(state, clone.x, clone.y, Math.atan2(owner.vy, owner.vx) + Math.PI, 1.4, 2.4);
   state.hitStopTimer = Math.max(state.hitStopTimer, 0.045);
@@ -764,7 +763,7 @@ function updateStaticNodes(state, dt) {
     const reach = target.radius + node.radius + 2;
     if (dx * dx + dy * dy <= reach * reach) {
       dealDamage(state, owner, target, node.damage, false, "ability");
-      spawnImpactParticles(state, node.x, node.y, "#C4A455", 6, 0.7);
+      spawnImpactParticles(state, node.x, node.y, "#C4A455", 6, 0.7, owner, target);
       emitAudio(state, "arc-zap");
       state.staticNodes.splice(index, 1);
       updateCombatWinner(state);
@@ -1020,12 +1019,10 @@ export function stepSimulation(
       spawnCombatText(state, target.x, target.y - target.radius - 8, "-" + Math.ceil(damage), "#D96B6B", damage >= 10);
       spawnImpactParticles(state, target.x, target.y, "#D6D9DE", 9, 1.2, ball, target);
       state.hitStopTimer = Math.max(state.hitStopTimer, 0.045);
-      state.shakeTimer = Math.max(state.shakeTimer, 0.12);
-      state.shakeStrength = Math.max(state.shakeStrength, 3.5);
+      triggerImpactCamera(state, 3.8, 0.12);
       emitAudio(state, ball.archetypeId === "titan" ? "shockwave" : "ability-hit");
       if (target.hp <= 0 && beforeHp > 0) {
-        state.shakeTimer = Math.max(state.shakeTimer, 0.18);
-        state.shakeStrength = Math.max(state.shakeStrength, 5);
+        triggerImpactCamera(state, 5, 0.18);
         beginKnockout(state, target);
       }
     }
