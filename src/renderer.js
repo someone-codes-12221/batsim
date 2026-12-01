@@ -235,27 +235,34 @@ function drawKoShards(context, state) {
   context.globalAlpha = 1;
 }
 
+function drawRotatedPolygon(context, centerX, centerY, angle, points) {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  context.beginPath();
+  for (let i = 0; i < points.length; i += 1) {
+    const point = points[i];
+    const x = centerX + point[0] * cos - point[1] * sin;
+    const y = centerY + point[0] * sin + point[1] * cos;
+    if (i === 0) context.moveTo(x, y);
+    else context.lineTo(x, y);
+  }
+  context.closePath();
+}
+
 function drawVanguardAccessory(context, ball, opponent, elapsed) {
   const dashLocked = ball.status.telegraphTimer > 0 || ball.status.dashTimer > 0;
   const targetX = dashLocked ? opponent.x - ball.x : ball.vx;
   const targetY = dashLocked ? opponent.y - ball.y : ball.vy;
   const angle = Math.atan2(targetY, targetX);
   const r = ball.radius - 2;
-  context.save();
-  context.translate(ball.x, ball.y);
-  context.rotate(angle);
   context.fillStyle = "#252A32";
   context.strokeStyle = "#89919D";
   context.lineWidth = 1.2;
-  context.beginPath();
-  context.moveTo(r + 5, 0);
-  context.lineTo(r - 7, -8);
-  context.lineTo(r - 4, 0);
-  context.lineTo(r - 7, 8);
-  context.closePath();
+  drawRotatedPolygon(context, ball.x, ball.y, angle, [
+    [r + 5, 0], [r - 7, -8], [r - 4, 0], [r - 7, 8]
+  ]);
   context.fill();
   context.stroke();
-  context.restore();
 
   if (ball.status.armorTimer > 0) {
     const radius = ball.radius + 7;
@@ -265,15 +272,10 @@ function drawVanguardAccessory(context, ball, opponent, elapsed) {
       const a = elapsed * 0.08 + i * Math.PI / 2 + 0.22;
       const x = ball.x + Math.cos(a) * radius;
       const y = ball.y + Math.sin(a) * radius;
-      context.save();
-      context.translate(x, y);
-      context.rotate(a + Math.PI / 2);
-      context.beginPath();
-      context.moveTo(-7, -4);
-      context.lineTo(5, -4);
-      context.lineTo(8, 4);
+      drawRotatedPolygon(context, x, y, a + Math.PI / 2, [
+        [-7, -4], [5, -4], [8, 4]
+      ]);
       context.stroke();
-      context.restore();
     }
   }
 }
@@ -316,15 +318,23 @@ function drawLeechAccessory(context, ball, elapsed) {
     const angle = -elapsed * 0.52 + i * Math.PI;
     const x = ball.x + Math.cos(angle) * orbit;
     const y = ball.y + Math.sin(angle) * orbit;
-    context.save();
-    context.translate(x, y);
-    context.rotate(angle + Math.PI / 2);
+    const rotation = angle + Math.PI / 2;
+    const cos = Math.cos(rotation);
+    const sin = Math.sin(rotation);
+    const point = (px, py) => [
+      x + px * cos - py * sin,
+      y + px * sin + py * cos
+    ];
+    const p0 = point(-5, -5);
+    const p1 = point(5, -1);
+    const p2 = point(3, 6);
+    const p3 = point(0, 1);
+    const p4 = point(-5, -5);
     context.beginPath();
-    context.moveTo(-5, -5);
-    context.quadraticCurveTo(5, -1, 3, 6);
-    context.quadraticCurveTo(0, 1, -5, -5);
+    context.moveTo(p0[0], p0[1]);
+    context.quadraticCurveTo(p1[0], p1[1], p2[0], p2[1]);
+    context.quadraticCurveTo(p3[0], p3[1], p4[0], p4[1]);
     context.fill();
-    context.restore();
   }
 }
 
@@ -362,19 +372,15 @@ function drawTitanAccessory(context, ball) {
     const halfWidth = shieldActive ? 5 : 3.8;
     const cx = ball.x + Math.cos(angle) * mid;
     const cy = ball.y + Math.sin(angle) * mid;
-    context.save();
-    context.translate(cx, cy);
-    context.rotate(angle);
-    context.beginPath();
-    context.moveTo(-halfLength, -halfWidth);
-    context.lineTo(halfLength - 3, -halfWidth);
-    context.lineTo(halfLength + 2, 0);
-    context.lineTo(halfLength - 3, halfWidth);
-    context.lineTo(-halfLength, halfWidth);
-    context.closePath();
+    drawRotatedPolygon(context, cx, cy, angle, [
+      [-halfLength, -halfWidth],
+      [halfLength - 3, -halfWidth],
+      [halfLength + 2, 0],
+      [halfLength - 3, halfWidth],
+      [-halfLength, halfWidth]
+    ]);
     context.fill();
     context.stroke();
-    context.restore();
   }
 }
 
