@@ -31,8 +31,11 @@ export function applyDamage(state, attacker, target, rawDamage) {
   const damageMultiplier = target.status.armorTimer > 0 ? 0.5 : 1;
   const appliedDamage = rawDamage * damageMultiplier;
   target.hp = Math.max(0, Number((target.hp - appliedDamage).toFixed(2)));
-  updateWinner(state);
   return appliedDamage;
+}
+
+export function updateCombatWinner(state) {
+  updateWinner(state);
 }
 
 export function applySlow(target, multiplier, duration) {
@@ -137,6 +140,7 @@ function updateFrostNova(context, abilityState, dt) {
     effect.hit = true;
     applyDamage(state, ball, opponent, FROST_NOVA_DAMAGE);
     applySlow(opponent, FROST_NOVA_SLOW, FROST_NOVA_SLOW_SECONDS);
+    updateCombatWinner(state);
   }
 
   if (effect.elapsed >= effect.duration) {
