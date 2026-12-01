@@ -498,14 +498,14 @@ function updateTitanShockwave(context, abilityState, dt) {
     applyDamage(state, ball, opponent, ball.abilityStats.shockwaveDamage);
     if (opponent.status.phaseTimer <= 0) {
       upgradeAbilityStats(state, ball, [{ key: "shockwaveDamage", amount: 2, cap: 26 }], "+2 DMG");
+      const distance = Math.sqrt(distanceSquared);
+      const nx = distance > 0.0001 ? dx / distance : 1;
+      const ny = distance > 0.0001 ? dy / distance : 0;
+      opponent.vx = nx * TITAN_KNOCKBACK_SPEED;
+      opponent.vy = ny * TITAN_KNOCKBACK_SPEED;
+      opponent.status.knockbackTimer = TITAN_KNOCKBACK_DURATION;
+      opponent.status.knockbackSpeed = TITAN_KNOCKBACK_SPEED;
     }
-    const distance = Math.sqrt(distanceSquared);
-    const nx = distance > 0.0001 ? dx / distance : 1;
-    const ny = distance > 0.0001 ? dy / distance : 0;
-    opponent.vx = nx * TITAN_KNOCKBACK_SPEED;
-    opponent.vy = ny * TITAN_KNOCKBACK_SPEED;
-    opponent.status.knockbackTimer = TITAN_KNOCKBACK_DURATION;
-    opponent.status.knockbackSpeed = TITAN_KNOCKBACK_SPEED;
     updateWinner(state);
   }
   if (effect.elapsed >= effect.duration) abilityState.effect = null;
@@ -636,14 +636,12 @@ function castVortexRepulse({ ball, opponent, state }) {
   const dx = opponent.x - ball.x;
   const dy = opponent.y - ball.y;
   const distance = Math.hypot(dx, dy) || 1;
-  if (distance <= radius + opponent.radius) {
+  if (distance <= radius + opponent.radius && opponent.status.phaseTimer <= 0) {
     applyDamage(state, ball, opponent, ball.abilityStats.repulseDamage);
-    if (opponent.status.phaseTimer <= 0) {
-      upgradeAbilityStats(state, ball, [
-        { key: "repulseDamage", amount: 2, cap: 20 },
-        { key: "repulseRadius", amount: 10, cap: 210 }
-      ], "+2 DMG / +10px");
-    }
+    upgradeAbilityStats(state, ball, [
+      { key: "repulseDamage", amount: 2, cap: 20 },
+      { key: "repulseRadius", amount: 10, cap: 210 }
+    ], "+2 DMG / +10px");
     opponent.vx = dx / distance * 440;
     opponent.vy = dy / distance * 440;
     opponent.status.knockbackTimer = 0.32;
