@@ -1,4 +1,4 @@
-import { getArchetype, getFighterVisualProfile } from "./abilities.js?v=10";
+import { getArchetype, getFighterVisualProfile } from "./abilities.js?v=11";
 
 const ARENA_COLOR = "#14161B";
 const TEXT_COLOR = "#F0F1F3";
