@@ -2,7 +2,7 @@ import {
   FIXED_STEP,
   createInitialState,
   stepSimulation
-} from "./physics.js?v=5";
+} from "./physics.js?v=6";
 import { renderArena, renderHud } from "./renderer.js?v=5";
 
 const canvas = document.querySelector("#arena");
