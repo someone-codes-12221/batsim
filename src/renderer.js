@@ -341,10 +341,11 @@ export function renderHud(state, cache, ready = false) {
       if (!event) continue;
       const ui = cache.fighters[index];
       const isHeal = event.type === "heal";
+      const isPositive = isHeal || event.type === "shieldGain";
       const color = isHeal ? "#7FA68A"
-        : event.type === "shield" ? "#C9974A"
+        : event.type === "shield" || event.type === "shieldGain" ? "#C9974A"
           : event.type === "ability" ? "#D96B6B" : "#E5E7EB";
-      ui.delta.textContent = (isHeal ? "+" : "-") + Math.ceil(event.amount);
+      ui.delta.textContent = (isPositive ? "+" : "-") + Math.ceil(event.amount);
       ui.delta.style.color = color;
 
       // Toggle from the previous name once per rendered frame, without forced reflow.
