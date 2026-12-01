@@ -9,8 +9,8 @@
       content="A minimalist, zero-gravity ball fighting simulation."
     />
     <title>BATSIM — Zero-G Arena</title>
-    <link rel="stylesheet" href="./style.css?v=3" />
-    <script type="module" src="./src/main.js?v=6"></script>
+    <link rel="stylesheet" href="./style.css?v=4" />
+    <script type="module" src="./src/main.js?v=7"></script>
   </head>
   <body>
     <div class="app-shell">
@@ -49,6 +49,20 @@
             >
               <div class="health-fill" id="barOne"></div>
             </div>
+            <div class="ability-cooldowns" aria-label="Player 1 ability cooldowns">
+              <div class="ability-cooldown" id="oneDashCooldown">
+                <div class="ability-cooldown-heading"><span>DASH</span><span id="oneDashTime">3.5s</span></div>
+                <div class="ability-track" role="progressbar" aria-label="Dash cooldown" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="oneDashTrack">
+                  <div class="ability-fill" id="oneDashFill"></div>
+                </div>
+              </div>
+              <div class="ability-cooldown" id="oneFortifyCooldown">
+                <div class="ability-cooldown-heading"><span>FORTIFY</span><span id="oneFortifyTime">6.0s</span></div>
+                <div class="ability-track" role="progressbar" aria-label="Fortify cooldown" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="oneFortifyTrack">
+                  <div class="ability-fill" id="oneFortifyFill"></div>
+                </div>
+              </div>
+            </div>
           </article>
 
           <article class="fighter fighter-two">
@@ -69,6 +83,20 @@
               id="barTwoTrack"
             >
               <div class="health-fill" id="barTwo"></div>
+            </div>
+            <div class="ability-cooldowns" aria-label="Player 2 ability cooldowns">
+              <div class="ability-cooldown" id="twoNovaCooldown">
+                <div class="ability-cooldown-heading"><span>NOVA</span><span id="twoNovaTime">4.0s</span></div>
+                <div class="ability-track" role="progressbar" aria-label="Frost Nova cooldown" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="twoNovaTrack">
+                  <div class="ability-fill" id="twoNovaFill"></div>
+                </div>
+              </div>
+              <div class="ability-cooldown" id="twoShardCooldown">
+                <div class="ability-cooldown-heading"><span>SHARD</span><span id="twoShardTime">2.8s</span></div>
+                <div class="ability-track" role="progressbar" aria-label="Ice Shard cooldown" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="twoShardTrack">
+                  <div class="ability-fill" id="twoShardFill"></div>
+                </div>
+              </div>
             </div>
           </article>
         </section>
