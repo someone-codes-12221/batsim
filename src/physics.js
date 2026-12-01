@@ -26,8 +26,8 @@ function makeBall(id, x, y, vx, vy, color, outline) {
 export function createInitialState() {
   return {
     balls: [
-      makeBall(1, 166, 258, 165, 195, "#B78470", "#D0A08D"),
-      makeBall(2, 374, 702, -165, -195, "#7D91A7", "#A6B5C6")
+      makeBall(1, 170, 280, 127, 254, "#B78470", "#D0A08D"),
+      makeBall(2, 370, 680, -127, -254, "#7D91A7", "#A6B5C6")
     ],
     damageCooldown: 0,
     elapsed: 0,
