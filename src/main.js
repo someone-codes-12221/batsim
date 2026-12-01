@@ -2,9 +2,9 @@ import {
   FIXED_STEP,
   createInitialState,
   stepSimulation
-} from "./physics.js?v=19";
-import { createHudCache, renderArena, renderHud } from "./renderer.js?v=16";
-import { ARCHETYPES, getAbilityHudStat, getArchetype } from "./abilities.js?v=8";
+} from "./physics.js?v=20";
+import { createHudCache, renderArena, renderHud } from "./renderer.js?v=17";
+import { ARCHETYPES, getAbilityHudStat, getArchetype } from "./abilities.js?v=9";
 import { createAudioController, getAudioStream } from "./audio.js?v=6";
 import { createMatchRecorder } from "./recorder.js?v=2";
 
@@ -66,7 +66,8 @@ const elements = {
   previewNameOne: document.querySelector("#previewNameOne"),
   previewNameTwo: document.querySelector("#previewNameTwo"),
   cancelSelector: document.querySelector("#cancelSelector"),
-  startFight: document.querySelector("#startFight")
+  startFight: document.querySelector("#startFight"),
+  arenaFrame: document.querySelector(".arena-frame")
 };
 
 if (
@@ -91,6 +92,7 @@ let accumulator = 0;
 let previousFrameTime = 0;
 let hudCache = null;
 let statLabelsTier = -1;
+let vignetteClassActive = false;
 elements.abilityBars = [];
 
 let koRecordStopTimer = null;
@@ -306,6 +308,11 @@ function renderRoster() {
 function draw() {
   updateAbilityStatLabels();
   renderArena(context, state);
+  const impactActive = state.vignetteTimer > 0;
+  if (impactActive !== vignetteClassActive) {
+    elements.arenaFrame.classList.toggle("is-impacting", impactActive);
+    vignetteClassActive = impactActive;
+  }
   renderHud(state, hudCache, !gameStarted);
   updateVictoryOverlay();
 }
