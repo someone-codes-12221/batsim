@@ -30,6 +30,12 @@ const MAX_IMPACT_PARTICLES = 60;
 const MAX_FLOATING_TEXT = 25;
 const TRAIL_LENGTH = 6;
 const DASH_TRAIL_LENGTH = 10;
+const SUDDEN_DEATH_START = 45;
+const SUDDEN_DEATH_SHRINK_RATE = 16;
+const SUDDEN_DEATH_MIN_SIZE = 240;
+const KO_SLOW_MOTION = 0.25;
+const KO_SLOW_DURATION = 0.85;
+const KO_SHARD_COUNT = 24;
 
 function spawnImpactParticles(state, x, y, color = "#C9CDD4", count = 8, force = 1) {
   for (let i = 0; i < count && state.particles.length < MAX_IMPACT_PARTICLES; i += 1) {
@@ -55,6 +61,44 @@ function emitAudio(state, type) {
   if (state.audioEvents.length >= 24) state.audioEvents.splice(0, 1);
   state.audioEvents.push({ type, id: state.nextAudioEventId++ });
 }
+
+function beginKnockout(state, defeated) {
+  if (state.koStarted || !defeated || defeated.hp > 0) return;
+
+  state.koStarted = true;
+  state.knockedOutId = defeated.id;
+  const victor = state.balls.find((ball) => ball.id !== defeated.id && ball.hp > 0) || null;
+  state.winnerId = victor?.id ?? null;
+  state.winnerName = victor?.name ?? "DRAW";
+  state.winnerColor = victor?.color ?? "#C9CDD4";
+  state.winner = victor ? "PLAYER 0" + victor.id + " WINS" : "DRAW";
+  state.koSlowRemaining = KO_SLOW_DURATION;
+  state.koOverlayReady = false;
+  state.koShards.length = 0;
+
+  const shardColors = [defeated.color, defeated.outline, "#D6D9DE", "#8B929D"];
+  for (let index = 0; index < KO_SHARD_COUNT; index += 1) {
+    const angle = (Math.PI * 2 * index) / KO_SHARD_COUNT + (Math.random() - 0.5) * 0.18;
+    const speed = 75 + Math.random() * 135;
+    const shapeIndex = index % 3;
+    state.koShards.push({
+      x: defeated.x,
+      y: defeated.y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      angle: Math.random() * Math.PI * 2,
+      spin: (Math.random() - 0.5) * 8,
+      size: 5 + Math.random() * 6,
+      shape: shapeIndex === 0 ? "triangle" : shapeIndex === 1 ? "diamond" : "square",
+      color: shardColors[index % shardColors.length],
+      life: KO_SLOW_DURATION,
+      maxLife: KO_SLOW_DURATION
+    });
+  }
+
+  emitAudio(state, "ko");
+}
+
 function dealDamage(state, attacker, target, amount, heavy = false, damageType = "contact") {
   const before = target.hp;
   const applied = applyDamage(state, attacker, target, amount, damageType);
@@ -74,7 +118,7 @@ function dealDamage(state, attacker, target, amount, heavy = false, damageType =
     if (target.hp <= 0 && before > 0) {
       state.shakeTimer = Math.max(state.shakeTimer, 0.18);
       state.shakeStrength = Math.max(state.shakeStrength, 5);
-      emitAudio(state, "ko");
+      beginKnockout(state, target);
     }
   }
   return applied;
@@ -84,6 +128,7 @@ function healWithFeedback(state, ball, amount) {
   healBall(ball, amount);
   const healed = ball.hp - before;
   if (healed > 0) {
+    if (ball.stats) ball.stats.healingDone += healed;
     queueHpDelta(state, ball, healed, "heal");
     spawnCombatText(state, ball.x, ball.y - ball.radius - 8, "+" + Math.ceil(healed), "#7FA68A");
   }
@@ -109,6 +154,11 @@ function makeBall(id, x, y, archetypeId) {
     color: archetype.color,
     outline: archetype.outline,
     abilities: createAbilityStates(archetype),
+    stats: {
+      damageDealt: 0,
+      healingDone: 0,
+      abilitiesCast: 0
+    },
     status: {
       speedMultiplier: 1,
       slowEffects: [],
@@ -182,6 +232,7 @@ export function createInitialState(
     particles: [],
     floatingTexts: [],
     hpEvents: [],
+    koShards: [],
     audioEvents: [],
     hitStopTimer: 0,
     shakeTimer: 0,
@@ -192,6 +243,17 @@ export function createInitialState(
     damageCooldown: 0,
     elapsed: 0,
     scaleTier: 0,
+    suddenDeathActive: false,
+    arenaInset: 0,
+    arenaBounds: { left: 0, top: 0, right: width, bottom: height },
+    damageMultiplier: 1,
+    koStarted: false,
+    knockedOutId: null,
+    koSlowRemaining: 0,
+    koOverlayReady: false,
+    winnerId: null,
+    winnerName: null,
+    winnerColor: null,
     winner: null
   };
 }
@@ -236,11 +298,46 @@ function clampBallSpeed(ball) {
   }
 }
 
+function updateSuddenDeathBounds(state, width, height) {
+  state.suddenDeathActive = state.elapsed >= SUDDEN_DEATH_START;
+  state.damageMultiplier = state.suddenDeathActive ? 1.4 : 1;
+  const maxInset = Math.max(0, (Math.min(width, height) - SUDDEN_DEATH_MIN_SIZE) * 0.5);
+  state.arenaInset = state.suddenDeathActive
+    ? Math.min(maxInset, (state.elapsed - SUDDEN_DEATH_START) * SUDDEN_DEATH_SHRINK_RATE)
+    : 0;
+  state.arenaBounds.left = state.arenaInset;
+  state.arenaBounds.top = state.arenaInset;
+  state.arenaBounds.right = width - state.arenaInset;
+  state.arenaBounds.bottom = height - state.arenaInset;
+}
+
+function clampEntityToArena(entity, bounds) {
+  const minX = bounds.left + entity.radius;
+  const maxX = bounds.right - entity.radius;
+  const minY = bounds.top + entity.radius;
+  const maxY = bounds.bottom - entity.radius;
+  if (entity.x < minX) {
+    entity.x = minX;
+    if (entity.vx < 0) entity.vx = Math.abs(entity.vx);
+  } else if (entity.x > maxX) {
+    entity.x = maxX;
+    if (entity.vx > 0) entity.vx = -Math.abs(entity.vx);
+  }
+  if (entity.y < minY) {
+    entity.y = minY;
+    if (entity.vy < 0) entity.vy = Math.abs(entity.vy);
+  } else if (entity.y > maxY) {
+    entity.y = maxY;
+    if (entity.vy > 0) entity.vy = -Math.abs(entity.vy);
+  }
+}
+
 function resolveWallCollision(ball, width, height, state) {
-  const left = ball.radius;
-  const right = width - ball.radius;
-  const top = ball.radius;
-  const bottom = height - ball.radius;
+  const bounds = state.arenaBounds || { left: 0, top: 0, right: width, bottom: height };
+  const left = bounds.left + ball.radius;
+  const right = bounds.right - ball.radius;
+  const top = bounds.top + ball.radius;
+  const bottom = bounds.bottom - ball.radius;
   let bounced = false;
 
   if (ball.x < left) {
@@ -351,6 +448,7 @@ function rotateTowards(currentAngle, targetAngle, maxStep) {
 
 function updateProjectiles(state, dt, width, height) {
   const [first, second] = state.balls;
+  const bounds = state.arenaBounds;
 
   for (let index = state.projectiles.length - 1; index >= 0; index -= 1) {
     const projectile = state.projectiles[index];
@@ -383,10 +481,10 @@ function updateProjectiles(state, dt, width, height) {
     projectile.y += projectile.vy * dt;
 
     const outsideWall =
-      projectile.x - projectile.radius < 0 ||
-      projectile.x + projectile.radius > width ||
-      projectile.y - projectile.radius < 0 ||
-      projectile.y + projectile.radius > height;
+      projectile.x - projectile.radius < bounds.left ||
+      projectile.x + projectile.radius > bounds.right ||
+      projectile.y - projectile.radius < bounds.top ||
+      projectile.y + projectile.radius > bounds.bottom;
 
     // Projectiles disappear on wall contact, so a gently homing orb can miss.
     if (outsideWall) {
@@ -436,6 +534,7 @@ function explodePrimedClone(state, owner, target, clone, dx, dy) {
 
 function updateClones(state, dt, width, height) {
   const [first, second] = state.balls;
+  const bounds = state.arenaBounds;
 
   for (let index = state.clones.length - 1; index >= 0; index -= 1) {
     const clone = state.clones[index];
@@ -472,8 +571,8 @@ function updateClones(state, dt, width, height) {
       if (clone.primeTimer < 1e-9) clone.primeTimer = 0;
       clone.x += clone.vx * dt;
       clone.y += clone.vy * dt;
-      clone.x = Math.max(clone.radius, Math.min(width - clone.radius, clone.x));
-      clone.y = Math.max(clone.radius, Math.min(height - clone.radius, clone.y));
+      clone.x = Math.max(bounds.left + clone.radius, Math.min(bounds.right - clone.radius, clone.x));
+      clone.y = Math.max(bounds.top + clone.radius, Math.min(bounds.bottom - clone.radius, clone.y));
 
       dx = target.x - clone.x;
       dy = target.y - clone.y;
@@ -491,19 +590,19 @@ function updateClones(state, dt, width, height) {
     clone.x += clone.vx * dt;
     clone.y += clone.vy * dt;
 
-    if (clone.x < clone.radius) {
-      clone.x = clone.radius;
+    if (clone.x < bounds.left + clone.radius) {
+      clone.x = bounds.left + clone.radius;
       clone.vx = Math.abs(clone.vx);
-    } else if (clone.x > width - clone.radius) {
-      clone.x = width - clone.radius;
+    } else if (clone.x > bounds.right - clone.radius) {
+      clone.x = bounds.right - clone.radius;
       clone.vx = -Math.abs(clone.vx);
     }
 
-    if (clone.y < clone.radius) {
-      clone.y = clone.radius;
+    if (clone.y < bounds.top + clone.radius) {
+      clone.y = bounds.top + clone.radius;
       clone.vy = Math.abs(clone.vy);
-    } else if (clone.y > height - clone.radius) {
-      clone.y = height - clone.radius;
+    } else if (clone.y > bounds.bottom - clone.radius) {
+      clone.y = bounds.bottom - clone.radius;
       clone.vy = -Math.abs(clone.vy);
     }
 
@@ -529,6 +628,27 @@ function updateClones(state, dt, width, height) {
   }
 }
 
+function updateKnockoutSequence(state, simulationDelta, realDelta) {
+  if (!state.koStarted || state.koOverlayReady) return;
+  const shardDelta = simulationDelta * KO_SLOW_MOTION;
+  for (let index = state.koShards.length - 1; index >= 0; index -= 1) {
+    const shard = state.koShards[index];
+    shard.life = Math.max(0, shard.life - realDelta);
+    shard.vx *= 0.994;
+    shard.vy *= 0.994;
+    shard.x += shard.vx * shardDelta;
+    shard.y += shard.vy * shardDelta;
+    shard.angle += shard.spin * shardDelta;
+    if (shard.life <= 0) state.koShards.splice(index, 1);
+  }
+  state.koSlowRemaining = Math.max(0, state.koSlowRemaining - realDelta);
+  if (state.koSlowRemaining <= 0) {
+    state.koOverlayReady = true;
+    state.koShards.length = 0;
+  }
+  updateTransientVisuals(state, shardDelta);
+}
+
 function updateEffects(state, dt) {
   for (let index = state.effects.length - 1; index >= 0; index -= 1) {
     const effect = state.effects[index];
@@ -543,19 +663,27 @@ export function stepSimulation(
   state,
   deltaTime,
   width = ARENA_WIDTH,
-  height = ARENA_HEIGHT
+  height = ARENA_HEIGHT,
+  realDeltaTime = deltaTime
 ) {
-  if (!state || state.winner || !Number.isFinite(deltaTime) || deltaTime <= 0) return;
+  if (!state || !Number.isFinite(deltaTime) || deltaTime <= 0) return;
 
   const dt = Math.min(deltaTime, 0.05);
-  state.hitStopTimer = Math.max(0, state.hitStopTimer - deltaTime);
-  state.shakeTimer = Math.max(0, state.shakeTimer - deltaTime);
-  state.shakeStrength = state.shakeTimer > 0 ? Math.max(0, state.shakeStrength - deltaTime * 18) : 0;
+  const realDt = Math.max(0, Math.min(Number.isFinite(realDeltaTime) ? realDeltaTime : dt, 0.1));
+  if (state.winner) {
+    updateKnockoutSequence(state, dt, realDt);
+    return;
+  }
+
+  state.hitStopTimer = Math.max(0, state.hitStopTimer - dt);
+  state.shakeTimer = Math.max(0, state.shakeTimer - dt);
+  state.shakeStrength = state.shakeTimer > 0 ? Math.max(0, state.shakeStrength - dt * 18) : 0;
   if (state.hitStopTimer > 0) return;
   state.width = width;
   state.height = height;
   state.elapsed += dt;
   state.scaleTier = getScaleTier(state.elapsed);
+  updateSuddenDeathBounds(state, width, height);
   state.damageCooldown = Math.max(0, state.damageCooldown - dt);
 
   for (let index = 0; index < state.balls.length; index += 1) {
@@ -577,17 +705,19 @@ export function stepSimulation(
       if (target.hp <= 0 && beforeHp > 0) {
         state.shakeTimer = Math.max(state.shakeTimer, 0.18);
         state.shakeStrength = Math.max(state.shakeStrength, 5);
-        emitAudio(state, "ko");
+        beginKnockout(state, target);
       }
     }
     if (ball.hp > beforeSelfHp) {
       const healed = ball.hp - beforeSelfHp;
+      if (ball.stats) ball.stats.healingDone += healed;
       queueHpDelta(state, ball, healed, "heal");
       spawnCombatText(state, ball.x, ball.y - ball.radius - 8, "+" + Math.ceil(healed), "#7FA68A");
     }
     for (let i = 0; i < ball.abilities.length; i += 1) {
       if (beforeCooldowns[i] <= 0 && ball.abilities[i].cooldownRemaining > 0) {
         const id = ball.abilities[i].id;
+        if (ball.stats) ball.stats.abilitiesCast += 1;
         const sound = id === "dash" || id === "shockwave" ? "whoosh"
           : id === "nova" || id === "shard" ? "crystal"
             : id === "mitosis" || id === "detonate" ? "pop" : "pulse";
@@ -595,13 +725,22 @@ export function stepSimulation(
         spawnImpactParticles(state, ball.x, ball.y, ball.color, 6, 0.65);
       }
     }
-    if (state.winner) return;
+    if (state.winner) {
+      updateKnockoutSequence(state, dt, realDt);
+      return;
+    }
   }
 
   updateProjectiles(state, dt, width, height);
-  if (state.winner) return;
+  if (state.winner) {
+    updateKnockoutSequence(state, dt, realDt);
+    return;
+  }
   updateClones(state, dt, width, height);
-  if (state.winner) return;
+  if (state.winner) {
+    updateKnockoutSequence(state, dt, realDt);
+    return;
+  }
   updateEffects(state, dt);
 
   for (const ball of state.balls) {
@@ -619,11 +758,17 @@ export function stepSimulation(
   }
 
   resolveBallCollision(state);
+  if (state.winner) {
+    updateKnockoutSequence(state, dt, realDt);
+    return;
+  }
 
   for (const ball of state.balls) {
     resolveWallCollision(ball, width, height, state);
     clampBallSpeed(ball);
+    clampEntityToArena(ball, state.arenaBounds);
   }
+  for (const clone of state.clones) clampEntityToArena(clone, state.arenaBounds);
   updateTransientVisuals(state, dt);
 }
 
