@@ -223,7 +223,8 @@ function updateDrainTether(context, abilityState, dt) {
   tether.remaining = Math.max(0, tether.remaining - dt);
   tether.tickTimer -= dt;
 
-  while (tether.tickTimer <= 1e-9 && tether.remaining > 0) {
+  // Include the final scheduled pulse at the two-second endpoint.
+  while (tether.tickTimer <= 1e-9) {
     applyDamage(state, ball, opponent, 3);
     healBall(ball, 3);
     updateWinner(state);
@@ -406,7 +407,7 @@ export const ARCHETYPES = Object.freeze({
     abilities: Object.freeze([
       Object.freeze({
         id: "mitosis", name: "Mitosis", shortName: "MITOSIS", cooldown: 4.5,
-        canCast: ({ ball, state }) => state.clones.filter((clone) => clone.ownerId === ball.id).length < MAX_CLONES,
+        canCast: ({ state }) => state.clones.length < MAX_CLONES,
         onCast: castMitosis, onUpdate: noUpdate
       }),
       Object.freeze({
