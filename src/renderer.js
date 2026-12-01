@@ -5,6 +5,7 @@ const TEXT_COLOR = "#F0F1F3";
 const TAU = Math.PI * 2;
 const VIGNETTE_CACHE = new WeakMap();
 const SHARD_POINTS = [[-0.52, -0.22], [0.36, -0.5], [0.18, 0.04], [0.48, 0.34], [-0.24, 0.52]];
+const ELECTRIC_POINTS = [[-0.55, 0.12], [-0.12, -0.48], [0.02, -0.04], [0.5, -0.28], [0.12, 0.12], [0.44, 0.42]];
 
 function drawShockwaveRings(context, x, y, radius, progress, color, magnitude = 1) {
   const fade = Math.max(0, 1 - progress);
@@ -314,10 +315,9 @@ function drawImpactParticles(context, state) {
     } else if (particle.shape === "electric") {
       const cosine = Math.cos(particle.rotation || 0);
       const sine = Math.sin(particle.rotation || 0);
-      const points = [[-0.55, 0.12], [-0.12, -0.48], [0.02, -0.04], [0.5, -0.28], [0.12, 0.12], [0.44, 0.42]];
       context.beginPath();
-      for (let i = 0; i < points.length; i += 1) {
-        const lx = points[i][0] * size, ly = points[i][1] * size;
+      for (let i = 0; i < ELECTRIC_POINTS.length; i += 1) {
+        const lx = ELECTRIC_POINTS[i][0] * size, ly = ELECTRIC_POINTS[i][1] * size;
         const x = particle.x + lx * cosine - ly * sine;
         const y = particle.y + lx * sine + ly * cosine;
         if (i === 0) context.moveTo(x, y);
