@@ -599,7 +599,7 @@ function phantomBlinkHit({ ball, opponent, state }, abilityState) {
   return damage;
 }
 
-function castPhantomPhase({ ball }) {
+function castPhantomPhase({ ball, state }) {
   const duration = ball.abilityStats.phaseDuration;
   ball.status.phaseTimer = duration;
   addCombatEffect(state, {
@@ -859,14 +859,20 @@ const FIGHTER_VISUAL_PROFILES = Object.freeze({
   vanguard: Object.freeze({ accessory: "directional-visor", shieldBrackets: 4 }),
   frost: Object.freeze({ accessory: "orbiting-shards", orbitingShards: 3 }),
   leech: Object.freeze({ accessory: "crescent-fangs", fangs: 2 }),
-  splitter: Object.freeze({ accessory: "nucleus-dots" }),
+  splitter: Object.freeze([
+    Object.freeze({ accessory: "nucleus-dots", nucleusDots: 2 }),
+    Object.freeze({ accessory: "nucleus-dots", nucleusDots: 3 }),
+    Object.freeze({ accessory: "nucleus-dots", nucleusDots: 4 }),
+    Object.freeze({ accessory: "nucleus-dots", nucleusDots: 5 })
+  ]),
   titan: Object.freeze({ accessory: "segmented-plates", armorPlates: 4 })
 });
 
 export function getFighterVisualProfile(archetypeId, mitosisSpawnCount = 2) {
   const profile = FIGHTER_VISUAL_PROFILES[archetypeId] ?? FIGHTER_VISUAL_PROFILES.vanguard;
   if (archetypeId !== "splitter") return profile;
-  return { ...profile, nucleusDots: Math.max(2, Math.min(5, Math.floor(mitosisSpawnCount))) };
+  const count = Math.max(2, Math.min(5, Math.floor(mitosisSpawnCount)));
+  return profile[count - 2];
 }
 
 export function createAbilityStates(archetype) {
@@ -940,18 +946,39 @@ export function getFortifyReflectDamage(ball) {
 }
 
 export function getAbilityHudStat(archetypeId, abilityId, abilityStats = {}) {
-  const stats = {
-    vanguard: { dash: String(abilityStats.dashDamage ?? 12), fortify: String(abilityStats.fortifyReflectDamage ?? 4) },
-    frost: { nova: String(abilityStats.novaRadius ?? 135) + "px", shard: "x" + (abilityStats.shardCount ?? 1) },
-    leech: {
-      siphon: (abilityStats.siphonDamage ?? 6) + "/" + (abilityStats.siphonHeal ?? 3),
-      tether: (abilityStats.tetherDamage ?? 2) + "/" + (abilityStats.tetherHeal ?? 2)
-    },
-    splitter: { mitosis: "x" + (abilityStats.mitosisSpawnCount ?? 2), detonate: String(abilityStats.detonateRadius ?? 90) + "px" },
-    titan: { shockwave: String(abilityStats.shockwaveDamage ?? 8), ironclad: String(abilityStats.ironcladShieldHp ?? 12) },
-    volt: { "arc-bolt": String(abilityStats.arcDamage ?? 6), overcharge: "x" + (abilityStats.overchargeNodes ?? 3) },
-    phantom: { "blink-strike": String(abilityStats.blinkDamage ?? 10), "phase-shift": (abilityStats.phaseDuration ?? 1.2).toFixed(1) + "s" },
-    vortex: { "gravity-well": String(abilityStats.wellRadius ?? 85) + "px", repulse: String(abilityStats.repulseDamage ?? 6) }
-  };
-  return stats[archetypeId]?.[abilityId] ?? "";
+  switch (archetypeId) {
+    case "vanguard":
+      if (abilityId === "dash") return String(abilityStats.dashDamage ?? 12);
+      if (abilityId === "fortify") return String(abilityStats.fortifyReflectDamage ?? 4);
+      break;
+    case "frost":
+      if (abilityId === "nova") return String(abilityStats.novaRadius ?? 135) + "px";
+      if (abilityId === "shard") return "x" + (abilityStats.shardCount ?? 1);
+      break;
+    case "leech":
+      if (abilityId === "siphon") return (abilityStats.siphonDamage ?? 6) + "/" + (abilityStats.siphonHeal ?? 3);
+      if (abilityId === "tether") return (abilityStats.tetherDamage ?? 2) + "/" + (abilityStats.tetherHeal ?? 2);
+      break;
+    case "splitter":
+      if (abilityId === "mitosis") return "x" + (abilityStats.mitosisSpawnCount ?? 2);
+      if (abilityId === "detonate") return String(abilityStats.detonateRadius ?? 90) + "px";
+      break;
+    case "titan":
+      if (abilityId === "shockwave") return String(abilityStats.shockwaveDamage ?? 8);
+      if (abilityId === "ironclad") return String(abilityStats.ironcladShieldHp ?? 12);
+      break;
+    case "volt":
+      if (abilityId === "arc-bolt") return String(abilityStats.arcDamage ?? 6);
+      if (abilityId === "overcharge") return "x" + (abilityStats.overchargeNodes ?? 3);
+      break;
+    case "phantom":
+      if (abilityId === "blink-strike") return String(abilityStats.blinkDamage ?? 10);
+      if (abilityId === "phase-shift") return (abilityStats.phaseDuration ?? 1.2).toFixed(1) + "s";
+      break;
+    case "vortex":
+      if (abilityId === "gravity-well") return String(abilityStats.wellRadius ?? 85) + "px";
+      if (abilityId === "repulse") return String(abilityStats.repulseDamage ?? 6);
+      break;
+  }
+  return "";
 }
