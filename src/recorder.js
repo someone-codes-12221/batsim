@@ -175,15 +175,8 @@ export function createMatchRecorder({
 
     context.textAlign = "right";
     context.fillStyle = "#E2E5EA";
-    context.font = "700 21px " + MONO_FONT;
-    context.fillText(formatTime(state.elapsed), 516, 30);
-    context.fillStyle = state.suddenDeathActive ? "#C9974A" : MUTED_COLOR;
-    context.font = "700 8px " + MONO_FONT;
-    context.fillText(
-      state.suddenDeathActive ? "SUDDEN DEATH" : "SCALE TIER  " + String(state.scaleTier).padStart(2, "0"),
-      516,
-      46
-    );
+    context.font = "700 16px " + MONO_FONT;
+    context.fillText(formatTime(state.elapsed), 516, 86);
 
     drawFighter(state.balls[0], 0, state, deltaTime);
     drawFighter(state.balls[1], 1, state, deltaTime);
