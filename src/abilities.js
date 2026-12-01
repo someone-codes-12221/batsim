@@ -176,6 +176,31 @@ function updateFrostNova(context, abilityState, dt) {
   if (effect.elapsed >= effect.duration) abilityState.effect = null;
 }
 
+function castIceShard({ ball, opponent, state }) {
+  const dx = opponent.x - ball.x;
+  const dy = opponent.y - ball.y;
+  const distance = Math.hypot(dx, dy);
+  const directionX = distance > 0.0001 ? dx / distance : 1;
+  const directionY = distance > 0.0001 ? dy / distance : 0;
+  const launchDistance = ball.radius + SHARD_RADIUS + 3;
+
+  state.projectiles.push({
+    id: state.nextProjectileId++,
+    type: "shard",
+    ownerId: ball.id,
+    x: ball.x + directionX * launchDistance,
+    y: ball.y + directionY * launchDistance,
+    vx: directionX * SHARD_SPEED,
+    vy: directionY * SHARD_SPEED,
+    radius: SHARD_RADIUS,
+    color: "#91A9BE",
+    outline: "#B5C6D5",
+    damage: SHARD_DAMAGE,
+    slowMultiplier: SHARD_SLOW_MULTIPLIER,
+    slowDuration: SHARD_SLOW_DURATION
+  });
+}
+
 function castSiphonOrb({ ball, opponent, state }) {
   const dx = opponent.x - ball.x;
   const dy = opponent.y - ball.y;
