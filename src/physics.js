@@ -364,6 +364,7 @@ function makeBall(id, x, y, archetypeId) {
       phaseTimer: 0,
       gravityWellTimer: 0,
       hitFlashTimer: 0,
+      ambientTimer: 0,
       trail: []
     }
   };
@@ -1079,7 +1080,9 @@ export function stepSimulation(
   }
   updateEffects(state, dt);
 
-  for (const ball of state.balls) {
+  for (let index = 0; index < state.balls.length; index += 1) {
+    const ball = state.balls[index];
+    updateAbilityAmbientParticles(state, ball, state.balls[1 - index], dt);
     updateBallAnimations(ball, dt);
     ball.status.hitFlashTimer = Math.max(0, ball.status.hitFlashTimer - dt);
     const trailLimit = ball.status.dashTimer > 0 ? DASH_TRAIL_LENGTH : TRAIL_LENGTH;
@@ -1108,6 +1111,36 @@ export function stepSimulation(
   for (const clone of state.clones) clampEntityToArena(clone, state.arenaBounds);
   for (const node of state.staticNodes) clampEntityToArena(node, state.arenaBounds);
   updateTransientVisuals(state, dt);
+}
+
+function updateAbilityAmbientParticles(state, ball, opponent, dt) {
+  const status = ball.status;
+  let active = status.dashTimer > 0 ||
+    status.armorTimer > 0 ||
+    status.shieldTimer > 0 ||
+    status.phaseTimer > 0 ||
+    status.blinkFadeTimer > 0 ||
+    status.phantomLungeTimer > 0 ||
+    status.speedBoostTimer > 0 ||
+    status.gravityWellTimer > 0 ||
+    Boolean(status.tether) ||
+    (status.slowEffects && status.slowEffects.length > 0);
+
+  if (ball.archetypeId === "splitter") {
+    active = active || state.clones.some((clone) => clone.ownerId === ball.id);
+  }
+  if (!active) {
+    status.ambientTimer = 0;
+    return;
+  }
+
+  status.ambientTimer = Math.max(0, (status.ambientTimer || 0) - dt);
+  if (status.ambientTimer > 0) return;
+  const angle = Math.random() * Math.PI * 2;
+  const x = ball.x + Math.cos(angle) * (ball.radius + 4);
+  const y = ball.y + Math.sin(angle) * (ball.radius + 4);
+  spawnImpactParticles(state, x, y, ball.color, 1, 0.24, ball, opponent);
+  status.ambientTimer = 0.085;
 }
 
 function updateTransientVisuals(state, dt, realDt = dt) {
