@@ -6,8 +6,8 @@
     <meta name="theme-color" content="#0D0E11" />
     <meta name="description" content="A minimalist, zero-gravity ball fighting simulation." />
     <title>BATSIM — Zero-G Arena</title>
-    <link rel="stylesheet" href="./style.css?v=6" />
-    <script type="module" src="./src/main.js?v=10"></script>
+    <link rel="stylesheet" href="./style.css?v=7" />
+    <script type="module" src="./src/main.js?v=11"></script>
   </head>
   <body>
     <div class="app-shell">
@@ -20,9 +20,10 @@
               <h1>BAT<span>SIM</span></h1>
             </div>
           </div>
-          <div class="live-state" aria-live="polite">
+          <div class="live-state">
             <span class="state-dot" aria-hidden="true"></span>
-            <span id="roundStatus">READY</span>
+            <span id="roundStatus" aria-live="polite">READY</span>
+            <span class="match-timer" id="matchTimer" aria-live="off">0:00</span>
           </div>
         </header>
 

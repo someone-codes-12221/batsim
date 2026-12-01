@@ -117,6 +117,15 @@ h1 span {
   letter-spacing: 0.1em;
 }
 
+.match-timer {
+  padding-left: 8px;
+  border-left: 1px solid #303540;
+  color: #D0D4DB;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
 .state-dot {
   width: 6px;
   height: 6px;
@@ -214,17 +223,39 @@ h1 span {
 }
 
 .ability-cooldown-heading {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
   margin-bottom: 4px;
   color: #A8AFBA;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 7px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   line-height: 1;
   white-space: nowrap;
+}
+
+.ability-cooldown-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ability-cooldown-stat {
+  color: #D0D3DA;
+  font-size: 6.5px;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.ability-cooldown-stat::before {
+  content: "·";
+  padding-right: 3px;
+  color: #747D89;
+}
+
+.ability-cooldown-heading span:last-child {
+  justify-self: end;
 }
 
 .ability-cooldown-heading span:last-child {
@@ -376,6 +407,11 @@ h1 span {
   }
 
   .ability-cooldown-heading {
+    font-size: 6px;
+    gap: 3px;
+  }
+
+  .ability-cooldown-stat {
     font-size: 6px;
   }
 

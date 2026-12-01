@@ -2,9 +2,9 @@ import {
   FIXED_STEP,
   createInitialState,
   stepSimulation
-} from "./physics.js?v=9";
-import { createHudCache, renderArena, renderHud } from "./renderer.js?v=8";
-import { ARCHETYPES, getArchetype } from "./abilities.js?v=4";
+} from "./physics.js?v=10";
+import { createHudCache, renderArena, renderHud } from "./renderer.js?v=9";
+import { ARCHETYPES, getAbilityHudStat, getArchetype } from "./abilities.js?v=5";
 
 const canvas = document.querySelector("#arena");
 const context = canvas?.getContext("2d");
@@ -25,6 +25,7 @@ const elements = {
   abilitiesOne: document.querySelector("#abilitiesOne"),
   abilitiesTwo: document.querySelector("#abilitiesTwo"),
   roundStatus: document.querySelector("#roundStatus"),
+  matchTimer: document.querySelector("#matchTimer"),
   resetButton: document.querySelector("#resetButton"),
   fightersButton: document.querySelector("#fightersButton"),
   selector: document.querySelector("#fighterSelector"),
@@ -57,12 +58,14 @@ let selectorWasRunning = false;
 let accumulator = 0;
 let previousFrameTime = 0;
 let hudCache = null;
+let statLabelsTier = -1;
 elements.abilityBars = [];
 
 function buildAbilityBars() {
   elements.abilitiesOne.replaceChildren();
   elements.abilitiesTwo.replaceChildren();
   elements.abilityBars = [];
+  statLabelsTier = -1;
 
   state.balls.forEach((ball, fighterIndex) => {
     const host = fighterIndex === 0 ? elements.abilitiesOne : elements.abilitiesTwo;
@@ -77,11 +80,15 @@ function buildAbilityBars() {
       heading.className = "ability-cooldown-heading";
 
       const label = document.createElement("span");
+      label.className = "ability-cooldown-name";
       label.textContent = ability.shortName;
+
+      const stat = document.createElement("span");
+      stat.className = "ability-cooldown-stat";
 
       const time = document.createElement("span");
       time.textContent = ability.cooldown.toFixed(1) + "s";
-      heading.append(label, time);
+      heading.append(label, stat, time);
 
       const track = document.createElement("div");
       track.className = "ability-track";
@@ -102,6 +109,7 @@ function buildAbilityBars() {
         abilityIndex: elements.abilityBars.length % archetype.abilities.length,
         definition: ability,
         abilityId: ability.id,
+        stat,
         container,
         fill,
         track,
@@ -111,6 +119,22 @@ function buildAbilityBars() {
   });
 
   hudCache = createHudCache(elements);
+  updateAbilityStatLabels();
+}
+
+function updateAbilityStatLabels() {
+  if (statLabelsTier === state.scaleTier) return;
+
+  for (const bar of elements.abilityBars) {
+    const ball = state.balls[bar.fighterIndex];
+    bar.stat.textContent = getAbilityHudStat(
+      ball.archetypeId,
+      bar.abilityId,
+      state.scaleTier
+    );
+  }
+
+  statLabelsTier = state.scaleTier;
 }
 
 function updateRosterPreview() {
@@ -191,6 +215,7 @@ function renderRoster() {
 }
 
 function draw() {
+  updateAbilityStatLabels();
   renderArena(context, state);
   renderHud(state, hudCache, !gameStarted);
 }

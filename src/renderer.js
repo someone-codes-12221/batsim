@@ -1,4 +1,4 @@
-import { getArchetype } from "./abilities.js?v=4";
+import { getArchetype } from "./abilities.js?v=5";
 
 const ARENA_COLOR = "#14161B";
 const TEXT_COLOR = "#F0F1F3";
@@ -27,9 +27,10 @@ function drawAbilityEffects(context, state) {
     const radius = effect.radius * Math.min(1, 0.35 + progress * 0.65);
     context.beginPath();
     context.arc(effect.x, effect.y, radius, 0, TAU);
-    context.strokeStyle = effect.color;
-    context.globalAlpha = 0.6 * (1 - progress);
-    context.lineWidth = 2;
+    const isDetonate = effect.type === "detonate";
+    context.strokeStyle = isDetonate ? "#C8C4B8" : effect.color;
+    context.globalAlpha = (isDetonate ? 0.78 : 0.6) * (1 - progress);
+    context.lineWidth = isDetonate ? 2.4 : 2;
     context.stroke();
   }
   context.globalAlpha = 1;
@@ -95,8 +96,14 @@ function drawClones(context, state) {
     context.arc(clone.x, clone.y, clone.radius, 0, TAU);
     context.fillStyle = clone.color;
     context.fill();
-    context.strokeStyle = clone.outline;
-    context.lineWidth = 1.3;
+    if (clone.primed) {
+      const pulse = 0.64 + 0.24 * (0.5 + 0.5 * Math.sin(state.elapsed * 24 + clone.id));
+      context.strokeStyle = "rgba(218, 215, 204, " + pulse + ")";
+      context.lineWidth = 2.2;
+    } else {
+      context.strokeStyle = clone.outline;
+      context.lineWidth = 1.3;
+    }
     context.stroke();
   }
 }
@@ -214,7 +221,9 @@ export function createHudCache(elements) {
       lastFiring: null
     })),
     roundStatus: elements.roundStatus,
+    matchTimer: elements.matchTimer,
     lastRoundText: null,
+    lastMatchTime: null,
     lastFinished: null
   };
 }
@@ -279,6 +288,14 @@ export function renderHud(state, cache, ready = false) {
       bar.time.textContent = time;
       bar.lastTime = time;
     }
+  }
+
+  const elapsedSeconds = Math.floor(state.elapsed + 1e-8);
+  const matchTime = Math.floor(elapsedSeconds / 60) + ":" +
+    String(elapsedSeconds % 60).padStart(2, "0");
+  if (cache.lastMatchTime !== matchTime) {
+    cache.matchTimer.textContent = matchTime;
+    cache.lastMatchTime = matchTime;
   }
 
   const finished = Boolean(state.winner);
