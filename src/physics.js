@@ -2,12 +2,14 @@ import {
   applyDamage,
   applySlow,
   createAbilityStates,
-  FORTIFY_REFLECT_DAMAGE,
   getAbilityHitDamage,
   getArchetype,
+  getArchetypeContactDamage,
+  getFortifyReflectDamage,
+  updateAbilities,
   updateCombatWinner,
-  updateAbilities
-} from "./abilities.js?v=2";
+  healBall
+} from "./abilities.js?v=3";
 
 export const ARENA_WIDTH = 540;
 export const ARENA_HEIGHT = 540;
@@ -17,9 +19,10 @@ const MIN_SPEED = 145;
 const MAX_SPEED = 360;
 const CONTACT_DAMAGE = 5;
 const CONTACT_DAMAGE_COOLDOWN = 0.25;
-const VANGUARD_DASH_MULTIPLIER = 2.3;
+const DASH_SPEED_MULTIPLIER = 2.3;
 const FORTIFY_REFLECT_COOLDOWN = 0.25;
-const SPAWN_GAP = 14;
+const CLONE_CONTACT_DAMAGE = 5;
+const SHOCKWAVE_EFFECT_DURATION = 0.22;
 
 function makeBall(id, x, y, archetypeId) {
   const archetype = getArchetype(archetypeId);
@@ -34,6 +37,7 @@ function makeBall(id, x, y, archetypeId) {
     vx: Math.cos(angle) * archetype.baseSpeed,
     vy: Math.sin(angle) * archetype.baseSpeed,
     radius: archetype.radius,
+    baseRadius: archetype.radius,
     hp: archetype.maxHp,
     maxHp: archetype.maxHp,
     baseSpeed: archetype.baseSpeed,
@@ -45,8 +49,17 @@ function makeBall(id, x, y, archetypeId) {
       slowEffects: [],
       armorTimer: 0,
       armorReflectCooldown: 0,
+      shieldHp: 0,
+      shieldTimer: 0,
+      speedBoostTimer: 0,
+      speedBoostMultiplier: 1,
+      knockbackTimer: 0,
+      knockbackSpeed: 0,
+      telegraphTimer: 0,
       dashTimer: 0,
-      telegraphTimer: 0
+      radiusBonus: 0,
+      contactDamageBonus: 0,
+      tether: null
     }
   };
 }
@@ -62,21 +75,26 @@ function getSpawnPositions(width, height, radiusOne, radiusTwo) {
     x: radiusOne + usableWidth * 0.72,
     y: radiusOne + usableHeight * 0.72
   };
+  const minDistance = radiusOne + radiusTwo + 14;
 
-  const requiredDistance = radiusOne + radiusTwo + SPAWN_GAP;
-  if (Math.hypot(second.x - first.x, second.y - first.y) < requiredDistance) {
-    first.x = radiusOne + SPAWN_GAP / 2;
-    first.y = radiusOne + SPAWN_GAP / 2;
-    second.x = width - radiusTwo - SPAWN_GAP / 2;
-    second.y = height - radiusTwo - SPAWN_GAP / 2;
+  if (Math.hypot(second.x - first.x, second.y - first.y) < minDistance) {
+    first.x = radiusOne + 7;
+    first.y = radiusOne + 7;
+    second.x = width - radiusTwo - 7;
+    second.y = height - radiusTwo - 7;
   }
 
   return [first, second];
 }
 
-export function createInitialState(width = ARENA_WIDTH, height = ARENA_HEIGHT) {
-  const archetypeOne = getArchetype("vanguard");
-  const archetypeTwo = getArchetype("frost");
+export function createInitialState(
+  width = ARENA_WIDTH,
+  height = ARENA_HEIGHT,
+  fighterOneId = "vanguard",
+  fighterTwoId = "frost"
+) {
+  const archetypeOne = getArchetype(fighterOneId);
+  const archetypeTwo = getArchetype(fighterTwoId);
   const [spawnOne, spawnTwo] = getSpawnPositions(
     width,
     height,
@@ -85,12 +103,17 @@ export function createInitialState(width = ARENA_WIDTH, height = ARENA_HEIGHT) {
   );
 
   return {
+    width,
+    height,
     balls: [
-      makeBall(1, spawnOne.x, spawnOne.y, "vanguard"),
-      makeBall(2, spawnTwo.x, spawnTwo.y, "frost")
+      makeBall(1, spawnOne.x, spawnOne.y, archetypeOne.id),
+      makeBall(2, spawnTwo.x, spawnTwo.y, archetypeTwo.id)
     ],
     projectiles: [],
+    clones: [],
+    effects: [],
     nextProjectileId: 1,
+    nextCloneId: 1,
     damageCooldown: 0,
     elapsed: 0,
     winner: null
@@ -100,16 +123,29 @@ export function createInitialState(width = ARENA_WIDTH, height = ARENA_HEIGHT) {
 function clampBallSpeed(ball) {
   const speed = Math.hypot(ball.vx, ball.vy);
   const dashActive = ball.status.dashTimer > 0;
-  const speedMultiplier = Math.max(0.1, ball.status.speedMultiplier);
-  const targetSpeed = Math.max(
-    MIN_SPEED,
-    Math.min(
-      dashActive ? ball.baseSpeed * VANGUARD_DASH_MULTIPLIER : MAX_SPEED,
-      ball.baseSpeed *
-        (dashActive ? VANGUARD_DASH_MULTIPLIER : 1) *
-        speedMultiplier
-    )
-  );
+  const boosted = ball.status.speedBoostTimer > 0;
+  const requestedSpeed =
+    ball.baseSpeed *
+    ball.status.speedMultiplier *
+    (dashActive ? DASH_SPEED_MULTIPLIER : 1) *
+    (boosted ? ball.status.speedBoostMultiplier : 1);
+
+  const minimumSpeed = ball.status.speedMultiplier < 1
+    ? requestedSpeed
+    : Math.min(MIN_SPEED, ball.baseSpeed);
+  const targetSpeed = ball.status.knockbackTimer > 0
+    ? ball.status.knockbackSpeed
+    : Math.max(
+        minimumSpeed,
+        Math.min(
+          dashActive
+            ? ball.baseSpeed * DASH_SPEED_MULTIPLIER
+            : boosted
+              ? Math.max(MAX_SPEED, requestedSpeed)
+              : MAX_SPEED,
+          requestedSpeed
+        )
+      );
 
   if (!Number.isFinite(speed) || speed < 0.0001) {
     ball.vx = targetSpeed;
@@ -169,12 +205,10 @@ function reflectFortifyDamage(state, defender, attacker) {
     defender.status.armorTimer <= 0 ||
     defender.status.armorReflectCooldown > 0 ||
     state.winner
-  ) {
-    return;
-  }
+  ) return;
 
   defender.status.armorReflectCooldown = FORTIFY_REFLECT_COOLDOWN;
-  applyDamage(state, defender, attacker, FORTIFY_REFLECT_DAMAGE);
+  applyDamage(state, defender, attacker, getFortifyReflectDamage());
 }
 
 function resolveBallCollision(state) {
@@ -198,7 +232,6 @@ function resolveBallCollision(state) {
     b.vx -= relativeNormalSpeed * nx;
     b.vy -= relativeNormalSpeed * ny;
 
-    // Dash impact damage can land even during the ordinary contact cooldown.
     const specialDamageToB = getAbilityHitDamage(a, b, state);
     const specialDamageToA = getAbilityHitDamage(b, a, state);
     const contactReady = state.damageCooldown <= 0;
@@ -206,20 +239,17 @@ function resolveBallCollision(state) {
     if (specialDamageToB !== null) {
       applyDamage(state, a, b, specialDamageToB);
     } else if (contactReady) {
-      applyDamage(state, a, b, CONTACT_DAMAGE);
+      applyDamage(state, a, b, getArchetypeContactDamage(a, CONTACT_DAMAGE));
     }
 
     if (specialDamageToA !== null) {
       applyDamage(state, b, a, specialDamageToA);
     } else if (contactReady) {
-      applyDamage(state, b, a, CONTACT_DAMAGE);
+      applyDamage(state, b, a, getArchetypeContactDamage(b, CONTACT_DAMAGE));
     }
 
-    if (contactReady) {
-      state.damageCooldown = CONTACT_DAMAGE_COOLDOWN;
-    }
+    if (contactReady) state.damageCooldown = CONTACT_DAMAGE_COOLDOWN;
 
-    // Fortify reflects once per short impact window, even if base damage is cooling down.
     reflectFortifyDamage(state, a, b);
     reflectFortifyDamage(state, b, a);
     updateCombatWinner(state);
@@ -229,10 +259,33 @@ function resolveBallCollision(state) {
   clampBallSpeed(b);
 }
 
+function rotateTowards(currentAngle, targetAngle, maxStep) {
+  let difference = ((targetAngle - currentAngle + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+  difference = Math.max(-maxStep, Math.min(maxStep, difference));
+  return currentAngle + difference;
+}
+
 function updateProjectiles(state, dt, width, height) {
   const remaining = [];
 
   for (const projectile of state.projectiles) {
+    const owner = state.balls.find((ball) => ball.id === projectile.ownerId);
+    const target = state.balls.find((ball) => ball.id !== projectile.ownerId);
+    if (!owner || !target) continue;
+
+    if (Number.isFinite(projectile.lifetime)) {
+      projectile.lifetime -= dt;
+      if (projectile.lifetime <= 0) continue;
+    }
+
+    if (projectile.type === "siphon") {
+      const desiredAngle = Math.atan2(target.y - projectile.y, target.x - projectile.x);
+      const currentAngle = Math.atan2(projectile.vy, projectile.vx);
+      const nextAngle = rotateTowards(currentAngle, desiredAngle, projectile.turnRate * dt);
+      projectile.vx = Math.cos(nextAngle) * projectile.speed;
+      projectile.vy = Math.sin(nextAngle) * projectile.speed;
+    }
+
     projectile.x += projectile.vx * dt;
     projectile.y += projectile.vy * dt;
 
@@ -241,19 +294,31 @@ function updateProjectiles(state, dt, width, height) {
       projectile.x + projectile.radius > width ||
       projectile.y - projectile.radius < 0 ||
       projectile.y + projectile.radius > height;
-    if (outsideWall) continue;
 
-    const target = state.balls.find((ball) => ball.id !== projectile.ownerId);
-    if (!target) continue;
+    if (outsideWall) {
+      if (projectile.type === "siphon") {
+        if (projectile.x - projectile.radius < 0 || projectile.x + projectile.radius > width) {
+          projectile.vx *= -1;
+          projectile.x = Math.max(projectile.radius, Math.min(width - projectile.radius, projectile.x));
+        }
+        if (projectile.y - projectile.radius < 0 || projectile.y + projectile.radius > height) {
+          projectile.vy *= -1;
+          projectile.y = Math.max(projectile.radius, Math.min(height - projectile.radius, projectile.y));
+        }
+      } else {
+        continue;
+      }
+    }
 
     const distance = Math.hypot(target.x - projectile.x, target.y - projectile.y);
     if (distance <= target.radius + projectile.radius) {
-      const owner = state.balls.find((ball) => ball.id === projectile.ownerId);
-      if (owner) {
-        applyDamage(state, owner, target, projectile.damage);
+      applyDamage(state, owner, target, projectile.damage);
+      if (projectile.type === "siphon") {
+        healBall(owner, projectile.heal);
+      } else if (projectile.slowDuration) {
         applySlow(target, projectile.slowMultiplier, projectile.slowDuration);
-        updateCombatWinner(state);
       }
+      updateCombatWinner(state);
       continue;
     }
 
@@ -263,41 +328,91 @@ function updateProjectiles(state, dt, width, height) {
   state.projectiles = remaining;
 }
 
+function updateClones(state, dt, width, height) {
+  const remaining = [];
+
+  for (const clone of state.clones) {
+    const owner = state.balls.find((ball) => ball.id === clone.ownerId);
+    const target = state.balls.find((ball) => ball.id !== clone.ownerId);
+    if (!owner || !target) continue;
+
+    clone.x += clone.vx * dt;
+    clone.y += clone.vy * dt;
+
+    if (clone.x < clone.radius) {
+      clone.x = clone.radius;
+      clone.vx = Math.abs(clone.vx);
+    } else if (clone.x > width - clone.radius) {
+      clone.x = width - clone.radius;
+      clone.vx = -Math.abs(clone.vx);
+    }
+
+    if (clone.y < clone.radius) {
+      clone.y = clone.radius;
+      clone.vy = Math.abs(clone.vy);
+    } else if (clone.y > height - clone.radius) {
+      clone.y = height - clone.radius;
+      clone.vy = -Math.abs(clone.vy);
+    }
+
+    if (Math.hypot(target.x - clone.x, target.y - clone.y) <= target.radius + clone.radius) {
+      applyDamage(state, owner, target, CLONE_CONTACT_DAMAGE);
+      state.effects.push({
+        type: "clone-burst",
+        x: clone.x,
+        y: clone.y,
+        radius: 22,
+        elapsed: 0,
+        duration: 0.16,
+        color: "#C9974A"
+      });
+      updateCombatWinner(state);
+      continue;
+    }
+
+    remaining.push(clone);
+  }
+
+  state.clones = remaining;
+}
+
+function updateEffects(state, dt) {
+  state.effects = state.effects
+    .map((effect) => ({ ...effect, elapsed: effect.elapsed + dt }))
+    .filter((effect) => effect.elapsed < effect.duration);
+}
+
 export function stepSimulation(
   state,
   deltaTime,
   width = ARENA_WIDTH,
   height = ARENA_HEIGHT
 ) {
-  if (!state || state.winner || !Number.isFinite(deltaTime) || deltaTime <= 0) {
-    return;
-  }
+  if (!state || state.winner || !Number.isFinite(deltaTime) || deltaTime <= 0) return;
 
   const dt = Math.min(deltaTime, 0.05);
+  state.width = width;
+  state.height = height;
   state.elapsed += dt;
   state.damageCooldown = Math.max(0, state.damageCooldown - dt);
 
   for (let index = 0; index < state.balls.length; index += 1) {
-    updateAbilities(
-      state.balls[index],
-      state.balls[1 - index],
-      state,
-      dt
-    );
+    updateAbilities(state.balls[index], state.balls[1 - index], state, dt);
     if (state.winner) return;
   }
 
   updateProjectiles(state, dt, width, height);
   if (state.winner) return;
+  updateClones(state, dt, width, height);
+  if (state.winner) return;
+  updateEffects(state, dt);
 
   for (const ball of state.balls) {
     clampBallSpeed(ball);
-
     if (ball.status.telegraphTimer <= 0) {
       ball.x += ball.vx * dt;
       ball.y += ball.vy * dt;
     }
-
     resolveWallCollision(ball, width, height, state);
     clampBallSpeed(ball);
   }

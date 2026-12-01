@@ -1,26 +1,60 @@
-import { getArchetype } from "./abilities.js?v=2";
+import { getArchetype } from "./abilities.js?v=3";
 
 const ARENA_COLOR = "#14161B";
 const TEXT_COLOR = "#F0F1F3";
 const TAU = Math.PI * 2;
 
-function getAbilityState(ball, abilityId) {
-  return ball.abilities.find((ability) => ability.id === abilityId);
-}
-
-function drawNovaEffects(context, state) {
+function drawAbilityEffects(context, state) {
   for (const ball of state.balls) {
-    const nova = getAbilityState(ball, "nova");
-    const effect = nova?.effect;
-    if (!effect || effect.radius <= 0) continue;
+    for (const ability of ball.abilities) {
+      const effect = ability.effect;
+      if (!effect || effect.radius <= 0) continue;
 
-    const fade = 1 - effect.elapsed / effect.duration;
+      const fade = 1 - effect.elapsed / effect.duration;
+      const tint = effect.type === "titan-shockwave"
+        ? "158, 164, 174"
+        : "120, 151, 179";
+      context.save();
+      context.beginPath();
+      context.arc(ball.x, ball.y, effect.radius, 0, TAU);
+      context.strokeStyle = "rgba(" + tint + ", " + (0.58 * fade) + ")";
+      context.lineWidth = effect.type === "titan-shockwave" ? 3 : 2;
+      context.stroke();
+      context.restore();
+    }
+  }
+
+  for (const effect of state.effects) {
+    const progress = effect.elapsed / effect.duration;
+    const radius = effect.radius * Math.min(1, 0.35 + progress * 0.65);
+    const fade = 1 - progress;
     context.save();
     context.beginPath();
-    context.arc(ball.x, ball.y, effect.radius, 0, TAU);
-    context.strokeStyle = "rgba(120, 151, 179, " + (0.58 * fade) + ")";
+    context.arc(effect.x, effect.y, radius, 0, TAU);
+    context.strokeStyle = effect.color;
+    context.globalAlpha = 0.6 * fade;
     context.lineWidth = 2;
     context.stroke();
+    context.restore();
+  }
+}
+
+function drawTethers(context, state) {
+  for (const ball of state.balls) {
+    const tether = ball.status.tether;
+    if (!tether) continue;
+    const target = state.balls.find((candidate) => candidate.id === tether.targetId);
+    if (!target) continue;
+
+    context.save();
+    context.beginPath();
+    context.moveTo(ball.x, ball.y);
+    context.lineTo(target.x, target.y);
+    context.strokeStyle = "rgba(142, 91, 124, 0.78)";
+    context.lineWidth = 1.6;
+    context.setLineDash([5, 5]);
+    context.stroke();
+    context.setLineDash([]);
     context.restore();
   }
 }
@@ -32,44 +66,75 @@ function drawProjectiles(context, state) {
     context.translate(projectile.x, projectile.y);
     context.rotate(angle);
     context.beginPath();
-    context.moveTo(projectile.radius + 3, 0);
-    context.lineTo(0, -projectile.radius);
-    context.lineTo(-projectile.radius, 0);
-    context.lineTo(0, projectile.radius);
-    context.closePath();
-    context.fillStyle = projectile.color;
+
+    if (projectile.type === "siphon") {
+      context.arc(0, 0, projectile.radius, 0, TAU);
+      context.fillStyle = projectile.color;
+      context.fill();
+      context.strokeStyle = projectile.outline;
+      context.lineWidth = 1.3;
+      context.stroke();
+      context.beginPath();
+      context.arc(0, 0, 2.4, 0, TAU);
+      context.fillStyle = "#E0C5D5";
+      context.fill();
+    } else {
+      context.moveTo(projectile.radius + 3, 0);
+      context.lineTo(0, -projectile.radius);
+      context.lineTo(-projectile.radius, 0);
+      context.lineTo(0, projectile.radius);
+      context.closePath();
+      context.fillStyle = projectile.color;
+      context.fill();
+      context.strokeStyle = projectile.outline;
+      context.lineWidth = 1.2;
+      context.stroke();
+    }
+
+    context.restore();
+  }
+}
+
+function drawClones(context, state) {
+  for (const clone of state.clones) {
+    context.save();
+    context.beginPath();
+    context.arc(clone.x, clone.y, clone.radius, 0, TAU);
+    context.fillStyle = clone.color;
     context.fill();
-    context.strokeStyle = projectile.outline;
-    context.lineWidth = 1.2;
+    context.strokeStyle = clone.outline;
+    context.lineWidth = 1.3;
     context.stroke();
     context.restore();
   }
 }
 
-function drawFortifyArmor(context, ball) {
-  if (ball.status.armorTimer <= 0) return;
+function drawArmorAndShield(context, ball) {
+  if (ball.status.armorTimer > 0) {
+    const strength = Math.min(1, ball.status.armorTimer / 0.35);
+    context.save();
+    context.beginPath();
+    context.arc(ball.x, ball.y, ball.radius + 8, 0, TAU);
+    context.strokeStyle = "rgba(211, 151, 139, " + (0.35 + strength * 0.38) + ")";
+    context.lineWidth = 2.2;
+    context.stroke();
+    context.restore();
+  }
 
-  const strength = Math.min(1, ball.status.armorTimer / 0.35);
-  context.save();
-  context.beginPath();
-  context.arc(ball.x, ball.y, ball.radius + 8, 0, TAU);
-  context.strokeStyle = "rgba(211, 151, 139, " + (0.35 + strength * 0.38) + ")";
-  context.lineWidth = 2.2;
-  context.stroke();
-
-  context.beginPath();
-  context.arc(ball.x, ball.y, ball.radius + 12, 0, TAU);
-  context.strokeStyle = "rgba(165, 117, 109, " + (0.14 + strength * 0.14) + ")";
-  context.lineWidth = 1;
-  context.stroke();
-  context.restore();
+  if (ball.status.shieldTimer > 0 && ball.status.shieldHp > 0) {
+    context.save();
+    context.beginPath();
+    context.arc(ball.x, ball.y, ball.radius + 7, 0, TAU);
+    context.strokeStyle = "rgba(194, 201, 211, 0.75)";
+    context.lineWidth = 2;
+    context.stroke();
+    context.restore();
+  }
 }
 
 function drawTelegraphPulse(context, ball) {
-  const dash = getAbilityState(ball, "dash");
-  if (!dash || dash.phase !== "telegraph") return;
-
-  const progress = 1 - dash.phaseTimer / 0.15;
+  if (ball.status.telegraphTimer <= 0) return;
+  const progress = 1 - ball.status.telegraphTimer / 0.15;
   const pulse = 0.2 + 0.24 * Math.sin(progress * Math.PI * 4);
   context.save();
   context.beginPath();
@@ -93,18 +158,17 @@ function drawBall(context, ball) {
   }
 
   context.lineWidth = 2;
-  context.strokeStyle =
-    ball.status.speedMultiplier < 1 ? "#91AEC5" : ball.outline;
+  context.strokeStyle = ball.status.speedMultiplier < 1 ? "#91AEC5" : ball.outline;
   context.stroke();
 
   context.fillStyle = TEXT_COLOR;
-  context.font = '700 20px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+  context.font = "700 20px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
   context.textAlign = "center";
   context.textBaseline = "middle";
   context.fillText(String(Math.ceil(ball.hp)), ball.x, ball.y + 1);
   context.restore();
 
-  drawFortifyArmor(context, ball);
+  drawArmorAndShield(context, ball);
   drawTelegraphPulse(context, ball);
 }
 
@@ -114,37 +178,48 @@ export function renderArena(context, state) {
   context.fillStyle = ARENA_COLOR;
   context.fillRect(0, 0, width, height);
 
-  drawNovaEffects(context, state);
+  drawAbilityEffects(context, state);
+  drawTethers(context, state);
   drawProjectiles(context, state);
+  drawClones(context, state);
 
-  for (const ball of state.balls) {
-    drawBall(context, ball);
-  }
+  for (const ball of state.balls) drawBall(context, ball);
 }
 
 export function renderHud(state, elements) {
   const [one, two] = state.balls;
-  const onePercent = (one.hp / one.maxHp) * 100;
-  const twoPercent = (two.hp / two.maxHp) * 100;
+  const fighters = [one, two];
+  const nameElements = [elements.nameOne, elements.nameTwo];
+  const swatches = [elements.swatchOne, elements.swatchTwo];
+  const healthText = [elements.hpOne, elements.hpTwo];
+  const healthFills = [elements.barOne, elements.barTwo];
+  const healthTracks = [elements.barOneTrack, elements.barTwoTrack];
+  const panels = [elements.fighterOnePanel, elements.fighterTwoPanel];
 
-  elements.hpOne.textContent = String(Math.ceil(one.hp));
-  elements.hpTwo.textContent = String(Math.ceil(two.hp));
-  elements.barOne.style.width = onePercent + "%";
-  elements.barTwo.style.width = twoPercent + "%";
-  elements.barOneTrack.setAttribute("aria-valuenow", String(Math.ceil(one.hp)));
-  elements.barTwoTrack.setAttribute("aria-valuenow", String(Math.ceil(two.hp)));
+  fighters.forEach((ball, index) => {
+    const archetype = getArchetype(ball.archetypeId);
+    const percent = (ball.hp / ball.maxHp) * 100;
+    nameElements[index].textContent = archetype.name.toUpperCase();
+    swatches[index].style.backgroundColor = archetype.color;
+    healthText[index].textContent = String(Math.ceil(ball.hp));
+    healthFills[index].style.width = percent + "%";
+    healthTracks[index].setAttribute("aria-valuenow", String(Math.ceil(ball.hp)));
+    panels[index].style.setProperty("--fighter-accent", archetype.color);
+  });
 
   for (const bar of elements.abilityBars) {
-    const ball = state.balls.find((fighter) => fighter.id === bar.fighterId);
-    const archetype = getArchetype(ball.archetypeId);
-    const definition = archetype.abilities.find((item) => item.id === bar.abilityId);
+    const ball = fighters[bar.fighterIndex];
+    const definition = getArchetype(ball.archetypeId).abilities.find(
+      (item) => item.id === bar.abilityId
+    );
     const abilityState = ball.abilities.find((item) => item.id === bar.abilityId);
+    if (!definition || !abilityState) continue;
+
     const progress = Math.max(
       0,
       Math.min(1, 1 - abilityState.cooldownRemaining / definition.cooldown)
     );
     const percent = progress * 100;
-
     bar.fill.style.width = percent + "%";
     bar.track.setAttribute("aria-valuenow", String(Math.round(percent)));
     bar.container.classList.toggle("is-firing", abilityState.flashTimer > 0);
