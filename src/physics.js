@@ -1,4 +1,5 @@
 import {
+  addCombatEffect,
   applyDamage,
   applySlow,
   createAbilityStates,
@@ -266,16 +267,25 @@ function rotateTowards(currentAngle, targetAngle, maxStep) {
 }
 
 function updateProjectiles(state, dt, width, height) {
-  const remaining = [];
+  const [first, second] = state.balls;
 
-  for (const projectile of state.projectiles) {
-    const owner = state.balls.find((ball) => ball.id === projectile.ownerId);
-    const target = state.balls.find((ball) => ball.id !== projectile.ownerId);
-    if (!owner || !target) continue;
+  for (let index = state.projectiles.length - 1; index >= 0; index -= 1) {
+    const projectile = state.projectiles[index];
+    const owner = projectile.ownerId === first.id ? first
+      : projectile.ownerId === second.id ? second : null;
+    const target = owner === first ? second : owner === second ? first : null;
+
+    if (!owner || !target) {
+      state.projectiles.splice(index, 1);
+      continue;
+    }
 
     if (Number.isFinite(projectile.lifetime)) {
       projectile.lifetime -= dt;
-      if (projectile.lifetime <= 0) continue;
+      if (projectile.lifetime <= 0) {
+        state.projectiles.splice(index, 1);
+        continue;
+      }
     }
 
     if (projectile.type === "siphon") {
@@ -295,23 +305,16 @@ function updateProjectiles(state, dt, width, height) {
       projectile.y - projectile.radius < 0 ||
       projectile.y + projectile.radius > height;
 
+    // Projectiles disappear on wall contact, so a gently homing orb can miss.
     if (outsideWall) {
-      if (projectile.type === "siphon") {
-        if (projectile.x - projectile.radius < 0 || projectile.x + projectile.radius > width) {
-          projectile.vx *= -1;
-          projectile.x = Math.max(projectile.radius, Math.min(width - projectile.radius, projectile.x));
-        }
-        if (projectile.y - projectile.radius < 0 || projectile.y + projectile.radius > height) {
-          projectile.vy *= -1;
-          projectile.y = Math.max(projectile.radius, Math.min(height - projectile.radius, projectile.y));
-        }
-      } else {
-        continue;
-      }
+      state.projectiles.splice(index, 1);
+      continue;
     }
 
-    const distance = Math.hypot(target.x - projectile.x, target.y - projectile.y);
-    if (distance <= target.radius + projectile.radius) {
+    const dx = target.x - projectile.x;
+    const dy = target.y - projectile.y;
+    const hitRadius = target.radius + projectile.radius;
+    if (dx * dx + dy * dy <= hitRadius * hitRadius) {
       applyDamage(state, owner, target, projectile.damage);
       if (projectile.type === "siphon") {
         healBall(owner, projectile.heal);
@@ -319,22 +322,30 @@ function updateProjectiles(state, dt, width, height) {
         applySlow(target, projectile.slowMultiplier, projectile.slowDuration);
       }
       updateCombatWinner(state);
-      continue;
+      state.projectiles.splice(index, 1);
     }
-
-    remaining.push(projectile);
   }
-
-  state.projectiles = remaining;
 }
 
 function updateClones(state, dt, width, height) {
-  const remaining = [];
+  const [first, second] = state.balls;
 
-  for (const clone of state.clones) {
-    const owner = state.balls.find((ball) => ball.id === clone.ownerId);
-    const target = state.balls.find((ball) => ball.id !== clone.ownerId);
-    if (!owner || !target) continue;
+  for (let index = state.clones.length - 1; index >= 0; index -= 1) {
+    const clone = state.clones[index];
+    const owner = clone.ownerId === first.id ? first
+      : clone.ownerId === second.id ? second : null;
+    const target = owner === first ? second : owner === second ? first : null;
+
+    if (!owner || !target) {
+      state.clones.splice(index, 1);
+      continue;
+    }
+
+    clone.lifeRemaining = Math.max(0, (clone.lifeRemaining ?? 8) - dt);
+    if (clone.lifeRemaining <= 0) {
+      state.clones.splice(index, 1);
+      continue;
+    }
 
     clone.x += clone.vx * dt;
     clone.y += clone.vy * dt;
@@ -355,9 +366,12 @@ function updateClones(state, dt, width, height) {
       clone.vy = -Math.abs(clone.vy);
     }
 
-    if (Math.hypot(target.x - clone.x, target.y - clone.y) <= target.radius + clone.radius) {
+    const dx = target.x - clone.x;
+    const dy = target.y - clone.y;
+    const hitRadius = target.radius + clone.radius;
+    if (dx * dx + dy * dy <= hitRadius * hitRadius) {
       applyDamage(state, owner, target, CLONE_CONTACT_DAMAGE);
-      state.effects.push({
+      addCombatEffect(state, {
         type: "clone-burst",
         x: clone.x,
         y: clone.y,
@@ -367,19 +381,19 @@ function updateClones(state, dt, width, height) {
         color: "#C9974A"
       });
       updateCombatWinner(state);
-      continue;
+      state.clones.splice(index, 1);
     }
-
-    remaining.push(clone);
   }
-
-  state.clones = remaining;
 }
 
 function updateEffects(state, dt) {
-  state.effects = state.effects
-    .map((effect) => ({ ...effect, elapsed: effect.elapsed + dt }))
-    .filter((effect) => effect.elapsed < effect.duration);
+  for (let index = state.effects.length - 1; index >= 0; index -= 1) {
+    const effect = state.effects[index];
+    effect.elapsed += dt;
+    if (effect.elapsed >= effect.duration) {
+      state.effects.splice(index, 1);
+    }
+  }
 }
 
 export function stepSimulation(
