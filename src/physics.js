@@ -13,7 +13,7 @@ import {
   updateAbilities,
   updateCombatWinner,
   healBall
-} from "./abilities.js?v=9";
+} from "./abilities.js?v=10";
 
 export const ARENA_WIDTH = 540;
 export const ARENA_HEIGHT = 540;
@@ -744,7 +744,8 @@ function explodePrimedClone(state, owner, target, clone, dx, dy) {
     radius,
     elapsed: 0,
     duration: 0.28,
-    color: "#C8C4B8"
+    color: "#C8C4B8",
+    magnitude: 1 + 0.1 * (state.scaleTier || 0)
   });
 
   const hitRadius = radius + target.radius;
