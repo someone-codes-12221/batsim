@@ -1,6 +1,12 @@
 const SOUND_LIMIT = 8;
 const MASTER_VOLUME = 0.42;
 
+let streamDestination = null;
+
+export function getAudioStream() {
+  return streamDestination?.stream ?? null;
+}
+
 export function createAudioController() {
   let audioContext = null;
   let masterGain = null;
@@ -28,7 +34,9 @@ export function createAudioController() {
       audioContext = new AudioContextClass();
       masterGain = audioContext.createGain();
       masterGain.gain.value = muted ? 0 : MASTER_VOLUME;
+      streamDestination = audioContext.createMediaStreamDestination();
       masterGain.connect(audioContext.destination);
+      masterGain.connect(streamDestination);
     }
 
     resumeContext();
