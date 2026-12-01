@@ -1,4 +1,4 @@
-import { getArchetype, getFighterVisualProfile } from "./abilities.js?v=11";
+import { getArchetype, getFighterVisualProfile } from "./abilities.js?v=12";
 
 const ARENA_COLOR = "#14161B";
 const TEXT_COLOR = "#F0F1F3";
@@ -28,6 +28,24 @@ function drawAbilityEffects(context, state) {
       const progress = Math.min(1, effect.elapsed / Math.max(0.001, effect.duration));
       if (effect.type === "titan-shockwave") {
         drawShockwaveRings(context, ball.x, ball.y, effect.radius, progress, "#B9C0CA", effect.magnitude || 1);
+      } else if (effect.type === "reaper-slash") {
+        const sweep = effect.angle + progress * 0.58;
+        context.beginPath();
+        context.arc(ball.x, ball.y, effect.radius, sweep - 0.82, sweep + 0.72);
+        context.strokeStyle = "#8C3B42";
+        context.globalAlpha = 0.86 * (1 - progress * 0.55);
+        context.lineWidth = 12 * (1 - progress * 0.35);
+        context.lineCap = "round";
+        context.stroke();
+        context.beginPath();
+        context.arc(ball.x, ball.y, effect.radius - 7, sweep - 0.78, sweep + 0.66);
+        context.strokeStyle = "#C47A7F";
+        context.globalAlpha = 0.58 * (1 - progress);
+        context.lineWidth = 2;
+        context.stroke();
+        context.lineCap = "butt";
+      } else if (effect.type === "fury-boil") {
+        drawShockwaveRings(context, ball.x, ball.y, effect.radius, progress, "#B85D3B", 0.95);
       } else if (effect.type === "nova") {
         drawShockwaveRings(context, ball.x, ball.y, effect.radius, progress, "#D6E2EB", 0.9);
       } else {
@@ -108,6 +126,21 @@ function drawTethers(context, state) {
 
 function drawProjectiles(context, state) {
   for (const projectile of state.projectiles) {
+    if (projectile.type === "ricochet" && Array.isArray(projectile.trail) && projectile.trail.length) {
+      context.beginPath();
+      context.moveTo(projectile.trail[0].x, projectile.trail[0].y);
+      for (let i = 1; i < projectile.trail.length; i += 1) {
+        context.lineTo(projectile.trail[i].x, projectile.trail[i].y);
+      }
+      context.lineTo(projectile.x, projectile.y);
+      context.strokeStyle = "#4F7D8C";
+      context.globalAlpha = 0.35 + Math.min(0.35, projectile.bounces * 0.06);
+      context.lineWidth = 1.6 + projectile.bounces * 0.55;
+      context.lineCap = "round";
+      context.stroke();
+      context.lineCap = "butt";
+      context.globalAlpha = 1;
+    }
     if (projectile.type === "siphon") {
       context.beginPath();
       context.arc(projectile.x, projectile.y, projectile.radius, 0, TAU);
@@ -161,6 +194,24 @@ function drawNewEntities(context, state) {
     context.lineTo(node.x, node.y + 3);
     context.stroke();
   }
+  for (const patch of state.emberPatches || []) {
+    const fade = Math.max(0.18, Math.min(0.82, patch.lifeRemaining / 1.4));
+    context.globalAlpha = fade;
+    context.fillStyle = "#8D4C30";
+    context.strokeStyle = "#D29A70";
+    context.lineWidth = 1.4;
+    context.beginPath();
+    context.arc(patch.x, patch.y, patch.radius, 0, TAU);
+    context.fill();
+    context.stroke();
+    context.globalAlpha = fade * 0.72;
+    context.beginPath();
+    context.arc(patch.x, patch.y, patch.radius * 0.48, 0, TAU);
+    context.strokeStyle = "#E0B28A";
+    context.lineWidth = 1;
+    context.stroke();
+  }
+  context.globalAlpha = 1;
   for (const well of state.gravityWells) {
     const pulse = 0.5 + 0.5 * Math.sin(state.elapsed * 5);
     context.globalAlpha = 0.5 + pulse * 0.15;
@@ -626,6 +677,116 @@ function drawVortexAccessory(context, ball, elapsed) {
   }
 }
 
+
+function drawReaperAccessory(context, ball, state) {
+  const slash = ball.castPulseType === "scythe-slash" && ball.castPulseTimer > 0;
+  const outward = slash ? 14 * (1 - ball.castPulseTimer / 0.2) : 0;
+  const angle = state.elapsed * 0.68 + 0.38;
+  const x = ball.x + Math.cos(angle) * (ball.radius + 7 + outward);
+  const y = ball.y + Math.sin(angle) * (ball.radius + 7 + outward);
+  context.save();
+  context.translate(x, y);
+  context.rotate(angle + 0.6);
+  context.beginPath();
+  context.moveTo(-11, -16);
+  context.quadraticCurveTo(10, -25, 20, -5);
+  context.quadraticCurveTo(25, 10, 9, 19);
+  context.quadraticCurveTo(14, 5, 8, -2);
+  context.quadraticCurveTo(2, -9, -11, -16);
+  context.closePath();
+  context.fillStyle = "#5F292F";
+  context.strokeStyle = "#B66A70";
+  context.lineWidth = 1.4;
+  context.fill();
+  context.stroke();
+  context.beginPath();
+  context.moveTo(-7, -13);
+  context.quadraticCurveTo(10, -18, 16, -5);
+  context.strokeStyle = "#D09A9D";
+  context.globalAlpha = 0.62;
+  context.lineWidth = 1;
+  context.stroke();
+  context.restore();
+}
+
+function drawFuryAccessory(context, ball, state) {
+  const missing = 1 - Math.max(0, ball.hp) / ball.maxHp;
+  const extension = 5 + missing * 9;
+  const angles = [-2.35, -0.72, 0.55];
+  context.fillStyle = "#743B2D";
+  context.strokeStyle = "#D08464";
+  context.lineWidth = 1.1;
+  for (let i = 0; i < angles.length; i += 1) {
+    const angle = angles[i] + (i === 1 ? Math.sin(state.elapsed * 1.8) * 0.04 : 0);
+    const cx = ball.x + Math.cos(angle) * (ball.radius + extension * 0.46);
+    const cy = ball.y + Math.sin(angle) * (ball.radius + extension * 0.46);
+    drawRotatedPolygon(context, cx, cy, angle,
+      -5, -4, extension * 0.2, -3,
+      extension, 0, extension * 0.2, 3, -5, 4);
+    context.fill();
+    context.stroke();
+  }
+}
+
+function drawVectorAccessory(context, ball, opponent) {
+  const targetAngle = Math.atan2(opponent.y - ball.y, opponent.x - ball.x);
+  let angle = Number.isFinite(ball.vectorAccessoryAngle) ? ball.vectorAccessoryAngle : targetAngle;
+  const difference = ((targetAngle - angle + Math.PI * 3) % TAU) - Math.PI;
+  angle += difference * 0.2;
+  ball.vectorAccessoryAngle = angle;
+  const boost = ball.castPulseType === "ricochet-bolt" || ball.castPulseType === "recoil-dash"
+    ? 4 * Math.min(1, ball.castPulseTimer / 0.2) : 0;
+  context.save();
+  context.translate(ball.x, ball.y);
+  context.rotate(angle);
+  context.fillStyle = "#29434C";
+  context.strokeStyle = "#85A6B0";
+  context.lineWidth = 1.25;
+  for (const side of [-1, 1]) {
+    context.fillRect(ball.radius - 1, side * 8 - 2.2, 14 + boost, 4.4);
+    context.strokeRect(ball.radius - 1, side * 8 - 2.2, 14 + boost, 4.4);
+  }
+  context.restore();
+}
+
+function drawPyreAccessory(context, ball, state) {
+  const flare = ball.castPulseType === "flare-up" && ball.castPulseTimer > 0;
+  const expansion = flare ? 12 * (1 - ball.castPulseTimer / 0.2) : 0;
+  const offsets = [0, 2.22, 4.38];
+  context.fillStyle = "#8D5736";
+  context.strokeStyle = "#D5A078";
+  context.lineWidth = 1;
+  for (let i = 0; i < offsets.length; i += 1) {
+    const angle = state.elapsed * (i === 1 ? -0.44 : 0.58) + offsets[i];
+    const radius = ball.radius + 5 + expansion + (i === 1 ? 3 : 0);
+    const x = ball.x + Math.cos(angle) * radius;
+    const y = ball.y + Math.sin(angle) * radius;
+    const size = 5.2;
+    drawRotatedPolygon(context, x, y, angle,
+      0, -size, size * 0.72, 0, 0, size, -size * 0.72, 0);
+    context.fill();
+    context.stroke();
+  }
+}
+
+function drawBleedMarks(context, ball, elapsed) {
+  const count = Math.min(5, ball.status.bleedStacks?.length || 0);
+  if (!count) return;
+  context.save();
+  context.strokeStyle = "rgba(91, 30, 37, 0.82)";
+  context.lineWidth = 2.1;
+  for (let i = 0; i < count; i += 1) {
+    const angle = elapsed * 0.12 + i * TAU / count - Math.PI * 0.5;
+    const inner = ball.radius + 3;
+    const outer = inner + 4 + (i % 2);
+    context.beginPath();
+    context.moveTo(ball.x + Math.cos(angle) * inner, ball.y + Math.sin(angle) * inner);
+    context.lineTo(ball.x + Math.cos(angle) * outer, ball.y + Math.sin(angle) * outer);
+    context.stroke();
+  }
+  context.restore();
+}
+
 function drawFighterAccessory(context, ball, opponent, state) {
   switch (ball.archetypeId) {
     case "vanguard":
@@ -651,6 +812,18 @@ function drawFighterAccessory(context, ball, opponent, state) {
       break;
     case "vortex":
       drawVortexAccessory(context, ball, state.elapsed);
+      break;
+    case "reaper":
+      drawReaperAccessory(context, ball, state);
+      break;
+    case "fury":
+      drawFuryAccessory(context, ball, state);
+      break;
+    case "vector":
+      drawVectorAccessory(context, ball, opponent);
+      break;
+    case "pyre":
+      drawPyreAccessory(context, ball, state);
       break;
   }
 
@@ -755,6 +928,7 @@ function drawBall(context, ball, opponent, state) {
   drawArmorAndShield(context, ball);
   drawTelegraphPulse(context, ball);
   drawFighterAccessory(context, ball, opponent, state);
+  drawBleedMarks(context, ball, state.elapsed);
   context.globalAlpha = 1;
   context.restore();
 

@@ -1,4 +1,4 @@
-import { startRecordingAudio, stopRecordingAudio } from "./audio.js?v=6";
+import { startRecordingAudio, stopRecordingAudio } from "./audio.js?v=7";
 
 const VIDEO_WIDTH = 540;
 const VIDEO_HEIGHT = 960;
@@ -96,8 +96,8 @@ export function createMatchRecorder({
     context.textAlign = "left";
     context.globalAlpha = pulsing ? 1 : 0.94;
     context.fillStyle = pulsing ? "#E5E7EB" : "#AAB2BE";
-    context.font = "600 9px " + MONO_FONT;
-    context.fillText(detail, x, y);
+    context.font = (detail.length > 15 ? "600 8px " : "600 9px ") + MONO_FONT;
+    context.fillText(detail, x, y, width - 44);
     context.globalAlpha = 1;
     context.textAlign = "right";
     context.fillStyle = remaining <= 0 ? "#91A995" : MUTED_COLOR;
