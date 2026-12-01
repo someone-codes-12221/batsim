@@ -36,6 +36,35 @@ const SUDDEN_DEATH_MIN_SIZE = 240;
 const KO_SLOW_MOTION = 0.25;
 const KO_SLOW_DURATION = 0.85;
 const KO_SHARD_COUNT = 24;
+const SQUASH_DURATION = 0.12;
+const CAST_POP_DURATION = 0.2;
+const TIER_PULSE_DURATION = 0.42;
+
+function triggerSquash(ball, normalX, normalY) {
+  ball.squashAngle = Math.atan2(normalY, normalX);
+  ball.squashTimer = SQUASH_DURATION;
+  ball.scaleX = 0.84;
+  ball.scaleY = 1.16;
+}
+
+function triggerCastPop(ball, abilityId) {
+  ball.castPulseTimer = CAST_POP_DURATION;
+  ball.castPulseType = abilityId;
+}
+
+function updateBallAnimations(ball, dt) {
+  ball.squashTimer = Math.max(0, ball.squashTimer - dt);
+  const squashProgress = 1 - ball.squashTimer / SQUASH_DURATION;
+  const squashEase = squashProgress * squashProgress * (3 - 2 * squashProgress);
+  ball.scaleX = 0.84 + 0.16 * squashEase;
+  ball.scaleY = 1.16 - 0.16 * squashEase;
+  if (ball.squashTimer <= 0) {
+    ball.scaleX = 1;
+    ball.scaleY = 1;
+  }
+  ball.castPulseTimer = Math.max(0, ball.castPulseTimer - dt);
+  ball.castPulseType = ball.castPulseTimer > 0 ? ball.castPulseType : null;
+}
 
 function spawnImpactParticles(state, x, y, color = "#C9CDD4", count = 8, force = 1) {
   for (let i = 0; i < count && state.particles.length < MAX_IMPACT_PARTICLES; i += 1) {
@@ -154,6 +183,12 @@ function makeBall(id, x, y, archetypeId) {
     baseSpeed: archetype.baseSpeed,
     color: archetype.color,
     outline: archetype.outline,
+    scaleX: 1,
+    scaleY: 1,
+    squashAngle: 0,
+    squashTimer: 0,
+    castPulseTimer: 0,
+    castPulseType: null,
     abilities: createAbilityStates(archetype),
     stats: {
       damageDealt: 0,
@@ -234,6 +269,8 @@ export function createInitialState(
     floatingTexts: [],
     hpEvents: [],
     koShards: [],
+    tierPulseTimer: 0,
+    tierPulseTier: 0,
     audioEvents: [],
     hitStopTimer: 0,
     shakeTimer: 0,
@@ -342,27 +379,34 @@ function resolveWallCollision(ball, width, height, state) {
   const bottom = bounds.bottom - ball.radius;
   let bounced = false;
 
+  let normalX = 0;
+  let normalY = 0;
   if (ball.x < left) {
     ball.x = left;
     ball.vx = Math.abs(ball.vx);
+    normalX = 1;
     bounced = true;
   } else if (ball.x > right) {
     ball.x = right;
     ball.vx = -Math.abs(ball.vx);
+    normalX = -1;
     bounced = true;
   }
 
   if (ball.y < top) {
     ball.y = top;
     ball.vy = Math.abs(ball.vy);
+    normalY = 1;
     bounced = true;
   } else if (ball.y > bottom) {
     ball.y = bottom;
     ball.vy = -Math.abs(ball.vy);
+    normalY = -1;
     bounced = true;
   }
 
   if (bounced) {
+    triggerSquash(ball, normalX || 0, normalY || 0);
     getArchetype(ball.archetypeId).hooks.onWallBounce({ ball, state });
     emitAudio(state, "wall");
   }
@@ -400,6 +444,8 @@ function resolveBallCollision(state) {
   const nx = distance > 0.0001 ? dx / distance : 1;
   const ny = distance > 0.0001 ? dy / distance : 0;
   separateBalls(a, b, nx, ny, minimumDistance - distance);
+  triggerSquash(a, -nx, -ny);
+  triggerSquash(b, nx, ny);
   spawnImpactParticles(state, (a.x + b.x) * 0.5, (a.y + b.y) * 0.5, "#C9CDD4", 8);
   emitAudio(state, "collision");
 
@@ -710,7 +756,13 @@ export function stepSimulation(
   state.width = width;
   state.height = height;
   state.elapsed += dt;
+  const previousScaleTier = state.scaleTier;
   state.scaleTier = getScaleTier(state.elapsed);
+  if (state.scaleTier > previousScaleTier) {
+    state.tierPulseTimer = TIER_PULSE_DURATION;
+    state.tierPulseTier = state.scaleTier;
+  }
+  state.tierPulseTimer = Math.max(0, state.tierPulseTimer - dt);
   updateSuddenDeathBounds(state, width, height);
   state.damageCooldown = Math.max(0, state.damageCooldown - dt);
 
@@ -746,6 +798,7 @@ export function stepSimulation(
       if (ball.abilities[i].cooldownRemaining > beforeCooldowns[i]) {
         const id = ball.abilities[i].id;
         if (ball.stats) ball.stats.abilitiesCast += 1;
+        triggerCastPop(ball, id);
         const sound = id === "dash" || id === "shockwave" ? "whoosh"
           : id === "nova" || id === "shard" ? "crystal"
             : id === "mitosis" || id === "detonate" ? "pop" : "pulse";
@@ -772,6 +825,7 @@ export function stepSimulation(
   updateEffects(state, dt);
 
   for (const ball of state.balls) {
+    updateBallAnimations(ball, dt);
     ball.status.hitFlashTimer = Math.max(0, ball.status.hitFlashTimer - dt);
     const trailLimit = ball.status.dashTimer > 0 ? DASH_TRAIL_LENGTH : TRAIL_LENGTH;
     if (ball.status.trail.length >= trailLimit) ball.status.trail.splice(0, ball.status.trail.length - trailLimit + 1);
