@@ -87,6 +87,10 @@ export function createAbilityStats(archetypeId) {
     case "volt": return { arcDamage: 6, arcRange: 220, overchargeNodes: 3 };
     case "phantom": return { blinkDamage: 10, phaseDuration: 1.2 };
     case "vortex": return { wellRadius: 85, wellDamage: 2, wellTicks: 0, repulseDamage: 6, repulseRadius: 140 };
+    case "reaper": return { slashDamage: 5, slashRadius: 105, slashHits: 0, executeMissingRatio: 0.2 };
+    case "fury": return { slamDamage: 11, boilDamage: 6 };
+    case "vector": return { ricochetDamage: 5, ricochetBounces: 3, recoilDamage: 6 };
+    case "pyre": return { emberPatchCount: 4, emberRadius: 26, emberBurnTicks: 0, flareDamage: 6, flareRadius: 65 };
     default: return {};
   }
 }
@@ -700,6 +704,314 @@ function castIronclad({ ball, state }) {
   upgradeAbilityStats(state, ball, [{ key: "ironcladShieldHp", amount: 3, cap: 30 }], "+3 SHIELD HP");
 }
 
+
+// --- Reaper, Fury, Vector and Pyre ----------------------------------------
+
+function queueFighterAudio(state, type, detail = {}) {
+  if (!Array.isArray(state.audioEvents)) state.audioEvents = [];
+  if (state.audioEvents.length >= 24) state.audioEvents.splice(0, 1);
+  state.audioEvents.push({ type, id: state.nextAudioEventId++, ...detail });
+}
+
+function angleDifference(a, b) {
+  return ((a - b + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+}
+
+function addBleedStack(target, ownerId) {
+  if (!Array.isArray(target.status.bleedStacks)) target.status.bleedStacks = [];
+  if (target.status.bleedStacks.length >= 5) target.status.bleedStacks.shift();
+  target.status.bleedStacks.push({ ownerId, remaining: 3, tickTimer: 0.75 });
+}
+
+function updateBleedStacks(ball, state, dt) {
+  const stacks = ball.status.bleedStacks;
+  if (!Array.isArray(stacks) || stacks.length === 0) return;
+  for (let index = stacks.length - 1; index >= 0; index -= 1) {
+    const stack = stacks[index];
+    const owner = state.balls.find((fighter) => fighter.id === stack.ownerId) || null;
+    stack.tickTimer -= dt;
+    while (stack.tickTimer <= 1e-9 && stack.remaining > 0 && !state.winner) {
+      applyDamage(state, owner, ball, 1, "bleed");
+      stack.tickTimer += 0.75;
+      updateWinner(state);
+    }
+    stack.remaining = Math.max(0, stack.remaining - dt);
+    if (stack.remaining <= 0) stacks.splice(index, 1);
+  }
+}
+
+function castScytheSlash({ ball, opponent }, abilityState) {
+  abilityState.effect = {
+    type: "reaper-slash", elapsed: 0, duration: 0.3,
+    radius: ball.abilityStats.slashRadius,
+    angle: Math.atan2(opponent.y - ball.y, opponent.x - ball.x), hit: false
+  };
+}
+
+function updateScytheSlash({ ball, opponent, state }, abilityState, dt) {
+  const effect = abilityState.effect;
+  if (!effect) return;
+  effect.elapsed = Math.min(effect.duration, effect.elapsed + dt);
+  const progress = effect.elapsed / effect.duration;
+  const aim = Math.atan2(opponent.y - ball.y, opponent.x - ball.x);
+  effect.angle += angleDifference(aim, effect.angle) * Math.min(1, dt * 9);
+  const dx = opponent.x - ball.x, dy = opponent.y - ball.y;
+  const distance = Math.hypot(dx, dy);
+  const facing = Math.abs(angleDifference(Math.atan2(dy, dx), effect.angle));
+  if (!effect.hit && progress >= 0.12 && distance <= effect.radius + opponent.radius &&
+      distance >= ball.radius * 0.45 && facing <= 1.12) {
+    effect.hit = true;
+    if (opponent.status.phaseTimer <= 0 && opponent.hp > 0) {
+      applyDamage(state, ball, opponent, ball.abilityStats.slashDamage);
+      addBleedStack(opponent, ball.id);
+      ball.abilityStats.slashHits += 1;
+      if (ball.abilityStats.slashHits % 2 === 0) {
+        upgradeAbilityStats(state, ball, [
+          { key: "slashDamage", amount: 2, cap: 15 },
+          { key: "slashRadius", amount: 8, cap: 145 }
+        ], "+2 DMG / +8px");
+      }
+      updateWinner(state);
+    }
+  }
+  if (effect.elapsed >= effect.duration) abilityState.effect = null;
+}
+
+function castExecute({ ball, opponent }, abilityState) {
+  const dx = opponent.x - ball.x, dy = opponent.y - ball.y;
+  const distance = Math.hypot(dx, dy) || 1;
+  ball.vx = dx / distance * ball.baseSpeed * 1.9;
+  ball.vy = dy / distance * ball.baseSpeed * 1.9;
+  ball.status.surgeTimer = 0.35;
+  ball.status.surgeMultiplier = 1.9;
+  abilityState.phase = "execute";
+  abilityState.phaseTimer = 0.35;
+  abilityState.executeHit = false;
+}
+
+function updateExecute({ ball, opponent, state }, abilityState, dt) {
+  if (abilityState.phase !== "execute") return;
+  abilityState.phaseTimer = Math.max(0, abilityState.phaseTimer - dt);
+  const dx = opponent.x - ball.x, dy = opponent.y - ball.y;
+  const reach = ball.radius + opponent.radius + 12;
+  if (!abilityState.executeHit && dx * dx + dy * dy <= reach * reach &&
+      opponent.status.phaseTimer <= 0 && opponent.hp > 0) {
+    abilityState.executeHit = true;
+    const stacks = opponent.status.bleedStacks?.length || 0;
+    const missing = Math.max(0, opponent.maxHp - opponent.hp);
+    applyDamage(state, ball, opponent, 6 + missing * ball.abilityStats.executeMissingRatio + stacks * 3);
+    if (stacks) opponent.status.bleedStacks.length = 0;
+    upgradeAbilityStats(state, ball, [
+      { key: "executeMissingRatio", amount: 0.04, cap: 0.4 }
+    ], "+4% EXEC");
+    updateWinner(state);
+    abilityState.phase = "idle";
+    ball.status.surgeTimer = 0;
+  } else if (abilityState.phaseTimer <= 0) {
+    abilityState.phase = "idle";
+    ball.status.surgeTimer = 0;
+  }
+}
+
+function castRecklessSlam({ ball, opponent, state }, abilityState) {
+  const cost = Math.min(4, Math.max(0, ball.hp - 1));
+  if (cost > 0) {
+    ball.hp = Math.max(1, Number((ball.hp - cost).toFixed(2)));
+    queueHpEvent(state, ball, cost, "self-cost");
+  }
+  const dx = opponent.x - ball.x, dy = opponent.y - ball.y;
+  const distance = Math.hypot(dx, dy) || 1;
+  ball.vx = dx / distance * ball.baseSpeed * 1.85;
+  ball.vy = dy / distance * ball.baseSpeed * 1.85;
+  ball.status.surgeTimer = 0.55;
+  ball.status.surgeMultiplier = 1.85;
+  abilityState.phase = "slam";
+  abilityState.phaseTimer = 0.55;
+  abilityState.slamHit = false;
+}
+
+function updateRecklessSlam({ ball, opponent, state }, abilityState, dt) {
+  if (abilityState.phase !== "slam") return;
+  abilityState.phaseTimer = Math.max(0, abilityState.phaseTimer - dt);
+  const dx = opponent.x - ball.x, dy = opponent.y - ball.y;
+  const reach = ball.radius + opponent.radius + 8;
+  if (!abilityState.slamHit && dx * dx + dy * dy <= reach * reach &&
+      opponent.status.phaseTimer <= 0 && opponent.hp > 0) {
+    abilityState.slamHit = true;
+    applyDamage(state, ball, opponent, ball.abilityStats.slamDamage);
+    const distance = Math.hypot(dx, dy) || 1;
+    opponent.vx = dx / distance * 500;
+    opponent.vy = dy / distance * 500;
+    opponent.status.knockbackTimer = 0.34;
+    opponent.status.knockbackSpeed = 500;
+    upgradeAbilityStats(state, ball, [{ key: "slamDamage", amount: 2, cap: 29 }], "+2 SLAM DMG");
+    updateWinner(state);
+    abilityState.phase = "idle";
+    ball.status.surgeTimer = 0;
+  } else if (abilityState.phaseTimer <= 0) {
+    abilityState.phase = "idle";
+    ball.status.surgeTimer = 0;
+  }
+}
+
+function castBloodBoil({ ball }, abilityState) {
+  ball.status.furyContactDamageBonus = 3;
+  ball.status.furyContactBoostTimer = 2.5;
+  abilityState.effect = {
+    type: "fury-boil", elapsed: 0, duration: 0.32,
+    radius: 0, maxRadius: 115, hit: false
+  };
+}
+
+function updateBloodBoil({ ball, opponent, state }, abilityState, dt) {
+  const effect = abilityState.effect;
+  if (!effect) return;
+  const previousRadius = effect.radius;
+  effect.elapsed = Math.min(effect.duration, effect.elapsed + dt);
+  effect.radius = effect.maxRadius * (effect.elapsed / effect.duration);
+  const dx = opponent.x - ball.x, dy = opponent.y - ball.y;
+  const distanceSquared = dx * dx + dy * dy;
+  const outer = effect.radius + opponent.radius;
+  const inner = Math.max(0, previousRadius - opponent.radius);
+  if (!effect.hit && distanceSquared <= outer * outer && distanceSquared >= inner * inner) {
+    effect.hit = true;
+    const multiplier = 1 + Math.max(0, 1 - ball.hp / ball.maxHp);
+    applyDamage(state, ball, opponent, ball.abilityStats.boilDamage * multiplier);
+    if (opponent.status.phaseTimer <= 0) {
+      upgradeAbilityStats(state, ball, [{ key: "boilDamage", amount: 2, cap: 18 }], "+2 BOIL DMG");
+    }
+    updateWinner(state);
+  }
+  if (effect.elapsed >= effect.duration) abilityState.effect = null;
+}
+
+function castRicochetBolt({ ball, opponent, state }) {
+  if (state.projectiles.length >= MAX_ACTIVE_PROJECTILES ||
+      state.projectiles.filter((projectile) => projectile.type === "ricochet").length >= 8) return;
+  const dx = opponent.x - ball.x, dy = opponent.y - ball.y;
+  const distance = Math.hypot(dx, dy) || 1;
+  const ux = dx / distance, uy = dy / distance, radius = 7;
+  const launch = ball.radius + radius + 4;
+  state.projectiles.push({
+    id: state.nextProjectileId++, type: "ricochet", ownerId: ball.id,
+    x: ball.x + ux * launch, y: ball.y + uy * launch,
+    vx: ux * 500, vy: uy * 500, radius, lifetime: 5.5,
+    damage: ball.abilityStats.ricochetDamage,
+    baseDamage: ball.abilityStats.ricochetDamage,
+    bounces: 0, maxBounces: ball.abilityStats.ricochetBounces,
+    trail: [], color: "#4F7D8C", outline: "#91AEB7"
+  });
+}
+
+function castRecoilDash({ ball, opponent, state }) {
+  if (state.projectiles.length >= MAX_ACTIVE_PROJECTILES) return;
+  const dx = opponent.x - ball.x, dy = opponent.y - ball.y;
+  const distance = Math.hypot(dx, dy) || 1;
+  const ux = dx / distance, uy = dy / distance, radius = 6;
+  const launch = ball.radius + radius + 4;
+  state.projectiles.push({
+    id: state.nextProjectileId++, type: "vector-recoil", ownerId: ball.id,
+    x: ball.x + ux * launch, y: ball.y + uy * launch,
+    vx: ux * 560, vy: uy * 560, radius, lifetime: 2.2,
+    damage: ball.abilityStats.recoilDamage,
+    color: "#4F7D8C", outline: "#91AEB7"
+  });
+  ball.vx = -ux * ball.baseSpeed * 1.7;
+  ball.vy = -uy * ball.baseSpeed * 1.7;
+  ball.status.surgeTimer = 0.3;
+  ball.status.surgeMultiplier = 1.7;
+}
+
+function castEmberTrail({ ball }) {
+  ball.status.emberTrailElapsed = 0;
+  ball.status.emberTrailTargetCount = ball.abilityStats.emberPatchCount;
+  ball.status.emberTrailDropped = 0;
+}
+
+function updateEmberTrail({ ball, state }, abilityState, dt) {
+  const status = ball.status;
+  const count = status.emberTrailTargetCount || 0;
+  if (status.emberTrailDropped >= count) return;
+  status.emberTrailElapsed += dt;
+  const interval = 2 / Math.max(1, count);
+  while (status.emberTrailDropped < count &&
+      status.emberTrailElapsed + 1e-9 >= interval * (status.emberTrailDropped + 1)) {
+    if (state.emberPatches.length >= 14) state.emberPatches.splice(0, state.emberPatches.length - 13);
+    state.emberPatches.push({
+      id: state.nextEmberId++, ownerId: ball.id,
+      x: ball.x, y: ball.y, radius: ball.abilityStats.emberRadius,
+      lifeRemaining: 5.5, tickTimer: 0.5, color: "#C27646"
+    });
+    status.emberTrailDropped += 1;
+    queueFighterAudio(state, "pyre-crackle");
+  }
+}
+
+function castFlareUp({ ball, opponent, state }) {
+  const patches = [];
+  for (let index = state.emberPatches.length - 1; index >= 0; index -= 1) {
+    const patch = state.emberPatches[index];
+    if (patch.ownerId !== ball.id) continue;
+    patches.push(patch);
+    state.emberPatches.splice(index, 1);
+  }
+  const points = patches.length ? patches : [{ x: ball.x, y: ball.y, radius: 95 }];
+  for (const patch of points) {
+    const radius = patches.length ? ball.abilityStats.flareRadius : 95;
+    addCombatEffect(state, {
+      type: "flare-ring", x: patch.x, y: patch.y,
+      elapsed: 0, duration: 0.34, radius, color: "#C27646"
+    });
+    const dx = opponent.x - patch.x, dy = opponent.y - patch.y;
+    const reach = radius + opponent.radius;
+    if (dx * dx + dy * dy <= reach * reach &&
+        opponent.status.phaseTimer <= 0 && opponent.hp > 0) {
+      applyDamage(state, ball, opponent, ball.abilityStats.flareDamage);
+      upgradeAbilityStats(state, ball, [
+        { key: "flareDamage", amount: 2, cap: 20 },
+        { key: "flareRadius", amount: 8, cap: 105 }
+      ], "+2 DMG / +8px");
+      updateWinner(state);
+      if (state.winner) break;
+    }
+  }
+  queueFighterAudio(state, "pyre-flare");
+}
+
+export function updateFighterEntities(state, dt) {
+  const patches = state.emberPatches;
+  const [first, second] = state.balls;
+  for (let index = patches.length - 1; index >= 0; index -= 1) {
+    const patch = patches[index];
+    const owner = patch.ownerId === first.id ? first : patch.ownerId === second.id ? second : null;
+    const target = owner === first ? second : owner === second ? first : null;
+    patch.lifeRemaining -= dt;
+    if (!owner || !target || patch.lifeRemaining <= 0) {
+      patches.splice(index, 1);
+      continue;
+    }
+    const dx = target.x - patch.x, dy = target.y - patch.y;
+    const reach = patch.radius + target.radius;
+    if (dx * dx + dy * dy > reach * reach) continue;
+    patch.tickTimer -= dt;
+    while (patch.tickTimer <= 1e-9 && !state.winner) {
+      const dealt = applyDamage(state, owner, target, 2, "burn");
+      if (dealt > 0) {
+        owner.abilityStats.emberBurnTicks += 1;
+        if (owner.abilityStats.emberBurnTicks % 3 === 0) {
+          upgradeAbilityStats(state, owner, [
+            { key: "emberPatchCount", amount: 1, cap: 8 },
+            { key: "emberRadius", amount: 3, cap: 44 }
+          ], "+1 PATCH / +3px");
+        }
+        queueFighterAudio(state, "pyre-crackle");
+      }
+      patch.tickTimer += 0.5;
+      updateWinner(state);
+    }
+  }
+}
+
 const noUpdate = () => {};
 const noWallBounce = () => {};
 
@@ -849,7 +1161,59 @@ export const ARCHETYPES = Object.freeze({
       })
     ]),
     hooks: Object.freeze({ onWallBounce: noWallBounce })
-  })
+  }),
+  reaper: Object.freeze({
+    id: "reaper", name: "Reaper", color: "#8C3B42", outline: "#B2676D",
+    maxHp: 100, radius: 40.8, baseSpeed: 275, contactDamage: 5,
+    abilities: Object.freeze([
+      Object.freeze({ id: "scythe-slash", name: "Scythe Slash", shortName: "SLASH", cooldown: 3.4,
+        isActive: (ball, status) => Boolean(status.effect),
+        onCast: castScytheSlash, onUpdate: updateScytheSlash }),
+      Object.freeze({ id: "execute", name: "Execute", shortName: "EXEC", cooldown: 6.2,
+        isActive: (ball, status) => status.phase === "execute",
+        onCast: castExecute, onUpdate: updateExecute })
+    ]),
+    hooks: Object.freeze({ onWallBounce: noWallBounce })
+  }),
+  fury: Object.freeze({
+    id: "fury", name: "Fury", color: "#B85D3B", outline: "#D08464",
+    maxHp: 100, radius: 40.8, baseSpeed: 275, contactDamage: 6,
+    abilities: Object.freeze([
+      Object.freeze({ id: "reckless-slam", name: "Reckless Slam", shortName: "SLAM", cooldown: 3.6,
+        isActive: (ball, status) => status.phase === "slam",
+        onCast: castRecklessSlam, onUpdate: updateRecklessSlam }),
+      Object.freeze({ id: "blood-boil", name: "Blood Boil", shortName: "BOIL", cooldown: 5.8,
+        isActive: (ball, status) => Boolean(status.effect),
+        onCast: castBloodBoil, onUpdate: updateBloodBoil })
+    ]),
+    hooks: Object.freeze({ onWallBounce: noWallBounce })
+  }),
+  vector: Object.freeze({
+    id: "vector", name: "Vector", color: "#4F7D8C", outline: "#91AEB7",
+    maxHp: 100, radius: 40.8, baseSpeed: 275, contactDamage: 4,
+    abilities: Object.freeze([
+      Object.freeze({ id: "ricochet-bolt", name: "Ricochet Bolt", shortName: "RICOCHET", cooldown: 3.2,
+        canCast: ({ state }) => state.projectiles.length < MAX_ACTIVE_PROJECTILES &&
+          state.projectiles.filter((projectile) => projectile.type === "ricochet").length < 8,
+        onCast: castRicochetBolt, onUpdate: noUpdate }),
+      Object.freeze({ id: "recoil-dash", name: "Recoil Dash", shortName: "RECOIL", cooldown: 5,
+        canCast: ({ state }) => state.projectiles.length < MAX_ACTIVE_PROJECTILES,
+        onCast: castRecoilDash, onUpdate: noUpdate })
+    ]),
+    hooks: Object.freeze({ onWallBounce: noWallBounce })
+  }),
+  pyre: Object.freeze({
+    id: "pyre", name: "Pyre", color: "#C27646", outline: "#D5A078",
+    maxHp: 100, radius: 40.8, baseSpeed: 275, contactDamage: 5,
+    abilities: Object.freeze([
+      Object.freeze({ id: "ember-trail", name: "Ember Trail", shortName: "EMBER", cooldown: 3.8,
+        isActive: (ball) => ball.status.emberTrailDropped < ball.status.emberTrailTargetCount,
+        onCast: castEmberTrail, onUpdate: updateEmberTrail }),
+      Object.freeze({ id: "flare-up", name: "Flare Up", shortName: "FLARE", cooldown: 5.6,
+        onCast: castFlareUp, onUpdate: noUpdate })
+    ]),
+    hooks: Object.freeze({ onWallBounce: noWallBounce })
+  }),
 });
 
 export function getArchetype(archetypeId) {
@@ -867,7 +1231,11 @@ const FIGHTER_VISUAL_PROFILES = Object.freeze({
     Object.freeze({ accessory: "nucleus-dots", nucleusDots: 4 }),
     Object.freeze({ accessory: "nucleus-dots", nucleusDots: 5 })
   ]),
-  titan: Object.freeze({ accessory: "segmented-plates", armorPlates: 4 })
+  titan: Object.freeze({ accessory: "segmented-plates", armorPlates: 4 }),
+  reaper: Object.freeze({ accessory: "scythe-crescent" }),
+  fury: Object.freeze({ accessory: "asymmetric-spikes" }),
+  vector: Object.freeze({ accessory: "front-rail-guides" }),
+  pyre: Object.freeze({ accessory: "orbiting-ember-fins" })
 });
 
 export function getFighterVisualProfile(archetypeId, mitosisSpawnCount = 2) {
@@ -900,6 +1268,15 @@ export function updateAbilities(ball, opponent, state, deltaTime) {
   ball.status.armorReflectCooldown = Math.max(0, ball.status.armorReflectCooldown - deltaTime);
   ball.status.phaseTimer = Math.max(0, ball.status.phaseTimer - deltaTime);
   ball.status.gravityWellTimer = Math.max(0, ball.status.gravityWellTimer - deltaTime);
+  ball.status.surgeTimer = Math.max(0, (ball.status.surgeTimer || 0) - deltaTime);
+  if (ball.status.surgeTimer === 0) ball.status.surgeMultiplier = 1;
+  ball.status.furyContactBoostTimer = Math.max(0, (ball.status.furyContactBoostTimer || 0) - deltaTime);
+  if (ball.status.furyContactBoostTimer === 0) ball.status.furyContactDamageBonus = 0;
+  if (ball.archetypeId === "fury") {
+    const baseSpeed = ball.baseMovementSpeed || 275;
+    ball.baseSpeed = baseSpeed * (1 + 0.35 * (1 - Math.max(0, ball.hp) / ball.maxHp));
+  }
+  updateBleedStacks(ball, state, deltaTime);
   ball.status.telegraphTimer = Math.max(0, ball.status.telegraphTimer - deltaTime);
   ball.status.dashTimer = Math.max(0, ball.status.dashTimer - deltaTime);
 
@@ -940,7 +1317,8 @@ export function getAbilityHitDamage(attacker, opponent, state) {
 }
 
 export function getArchetypeContactDamage(ball) {
-  return getArchetype(ball.archetypeId).contactDamage + (ball.status.contactDamageBonus || 0);
+  const furyBonus = ball.status.furyContactBoostTimer > 0 ? (ball.status.furyContactDamageBonus || 0) : 0;
+  return getArchetype(ball.archetypeId).contactDamage + (ball.status.contactDamageBonus || 0) + furyBonus;
 }
 
 export function getFortifyReflectDamage(ball) {
@@ -980,6 +1358,22 @@ export function getAbilityHudStat(archetypeId, abilityId, abilityStats = {}) {
     case "vortex":
       if (abilityId === "gravity-well") return String(abilityStats.wellRadius ?? 85) + "px";
       if (abilityId === "repulse") return String(abilityStats.repulseDamage ?? 6);
+      break;
+    case "reaper":
+      if (abilityId === "scythe-slash") return String(abilityStats.slashDamage ?? 5);
+      if (abilityId === "execute") return Math.round((abilityStats.executeMissingRatio ?? 0.2) * 100) + "%";
+      break;
+    case "fury":
+      if (abilityId === "reckless-slam") return String(abilityStats.slamDamage ?? 11);
+      if (abilityId === "blood-boil") return String(abilityStats.boilDamage ?? 6);
+      break;
+    case "vector":
+      if (abilityId === "ricochet-bolt") return String(abilityStats.ricochetBounces ?? 3) + "b";
+      if (abilityId === "recoil-dash") return String(abilityStats.recoilDamage ?? 6);
+      break;
+    case "pyre":
+      if (abilityId === "ember-trail") return "x" + (abilityStats.emberPatchCount ?? 4);
+      if (abilityId === "flare-up") return String(abilityStats.flareDamage ?? 6);
       break;
   }
   return "";
