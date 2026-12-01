@@ -715,7 +715,7 @@ export function stepSimulation(
       spawnCombatText(state, ball.x, ball.y - ball.radius - 8, "+" + Math.ceil(healed), "#7FA68A");
     }
     for (let i = 0; i < ball.abilities.length; i += 1) {
-      if (beforeCooldowns[i] <= 0 && ball.abilities[i].cooldownRemaining > 0) {
+      if (ball.abilities[i].cooldownRemaining > beforeCooldowns[i]) {
         const id = ball.abilities[i].id;
         if (ball.stats) ball.stats.abilitiesCast += 1;
         const sound = id === "dash" || id === "shockwave" ? "whoosh"
