@@ -570,6 +570,7 @@ export function stepSimulation(
           : id === "nova" || id === "shard" ? "crystal"
             : id === "mitosis" || id === "detonate" ? "pop" : "pulse";
         emitAudio(state, sound);
+        spawnImpactParticles(state, ball.x, ball.y, ball.color, 6, 0.65);
       }
     }
     if (state.winner) return;
