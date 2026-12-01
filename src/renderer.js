@@ -1,4 +1,4 @@
-import { getArchetype } from "./abilities.js?v=5";
+import { getArchetype } from "./abilities.js?v=6";
 
 const ARENA_COLOR = "#14161B";
 const TEXT_COLOR = "#F0F1F3";
