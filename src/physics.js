@@ -5,6 +5,7 @@ import {
   FORTIFY_REFLECT_DAMAGE,
   getAbilityHitDamage,
   getArchetype,
+  updateCombatWinner,
   updateAbilities
 } from "./abilities.js?v=2";
 
@@ -221,6 +222,7 @@ function resolveBallCollision(state) {
     // Fortify reflects once per short impact window, even if base damage is cooling down.
     reflectFortifyDamage(state, a, b);
     reflectFortifyDamage(state, b, a);
+    updateCombatWinner(state);
   }
 
   clampBallSpeed(a);
@@ -250,6 +252,7 @@ function updateProjectiles(state, dt, width, height) {
       if (owner) {
         applyDamage(state, owner, target, projectile.damage);
         applySlow(target, projectile.slowMultiplier, projectile.slowDuration);
+        updateCombatWinner(state);
       }
       continue;
     }
