@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0D0E11" />
+    <meta
+      name="description"
+      content="A minimalist, zero-gravity ball fighting simulation."
+    />
+    <title>BATSIM — Zero-G Arena</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./src/main.js"></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <div class="game-column">
+        <header class="topbar">
+          <div class="brand">
+            <div class="brand-mark" aria-hidden="true">B</div>
+            <div class="brand-copy">
+              <p class="eyebrow">SIMULATION / 001</p>
+              <h1>BAT<span>SIM</span></h1>
+            </div>
+          </div>
+          <div class="live-state" aria-live="polite">
+            <span class="state-dot" aria-hidden="true"></span>
+            <span id="roundStatus">LIVE</span>
+          </div>
+        </header>
+
+        <section class="matchup" aria-label="Fighter health">
+          <article class="fighter fighter-one">
+            <div class="fighter-heading">
+              <span class="fighter-name">
+                <span class="fighter-swatch" aria-hidden="true"></span>
+                PLAYER 01
+              </span>
+              <span class="fighter-hp"><span id="hpOne">100</span> HP</span>
+            </div>
+            <div
+              class="health-track"
+              role="progressbar"
+              aria-label="Player 1 health"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="100"
+              id="barOneTrack"
+            >
+              <div class="health-fill" id="barOne"></div>
+            </div>
+          </article>
+
+          <div class="versus" aria-hidden="true">VS</div>
+
+          <article class="fighter fighter-two">
+            <div class="fighter-heading">
+              <span class="fighter-name">
+                <span class="fighter-swatch" aria-hidden="true"></span>
+                PLAYER 02
+              </span>
+              <span class="fighter-hp"><span id="hpTwo">100</span> HP</span>
+            </div>
+            <div
+              class="health-track"
+              role="progressbar"
+              aria-label="Player 2 health"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="100"
+              id="barTwoTrack"
+            >
+              <div class="health-fill" id="barTwo"></div>
+            </div>
+          </article>
+        </section>
+
+        <main class="arena-frame">
+          <canvas
+            id="arena"
+            width="540"
+            height="960"
+            aria-label="Two balls moving and colliding inside a zero-gravity arena"
+          >
+            Your browser does not support the canvas element.
+          </canvas>
+        </main>
+
+        <footer class="controls">
+          <button class="reset-button" id="resetButton" type="button">
+            <span class="reset-icon" aria-hidden="true">↻</span>
+            Reset simulation
+          </button>
+          <p class="simulation-note">ZERO GRAVITY <span>·</span> ELASTIC COLLISIONS</p>
+        </footer>
+      </div>
+    </div>
+  </body>
+</html>
