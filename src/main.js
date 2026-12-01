@@ -325,10 +325,10 @@ function animate(timestamp) {
     accumulator = 0;
   }
 
-  for (let index = state.audioEvents.length - 1; index >= 0; index -= 1) {
+  for (let index = 0; index < state.audioEvents.length; index += 1) {
     audio.play(state.audioEvents[index]);
-    state.audioEvents.splice(index, 1);
   }
+  state.audioEvents.length = 0;
 
   draw();
   requestAnimationFrame(animate);
