@@ -636,16 +636,18 @@ function castVortexRepulse({ ball, opponent, state }) {
   const dx = opponent.x - ball.x;
   const dy = opponent.y - ball.y;
   const distance = Math.hypot(dx, dy) || 1;
-  if (distance <= radius + opponent.radius && opponent.status.phaseTimer <= 0) {
+  if (distance <= radius + opponent.radius) {
     applyDamage(state, ball, opponent, ball.abilityStats.repulseDamage);
-    upgradeAbilityStats(state, ball, [
-      { key: "repulseDamage", amount: 2, cap: 20 },
-      { key: "repulseRadius", amount: 10, cap: 210 }
-    ], "+2 DMG / +10px");
-    opponent.vx = dx / distance * 440;
-    opponent.vy = dy / distance * 440;
-    opponent.status.knockbackTimer = 0.32;
-    opponent.status.knockbackSpeed = 440;
+    if (opponent.status.phaseTimer <= 0) {
+      upgradeAbilityStats(state, ball, [
+        { key: "repulseDamage", amount: 2, cap: 20 },
+        { key: "repulseRadius", amount: 10, cap: 210 }
+      ], "+2 DMG / +10px");
+      opponent.vx = dx / distance * 440;
+      opponent.vy = dy / distance * 440;
+      opponent.status.knockbackTimer = 0.32;
+      opponent.status.knockbackSpeed = 440;
+    }
   }
   for (let i = 0; i < state.projectiles.length; i += 1) {
     const item = state.projectiles[i];
