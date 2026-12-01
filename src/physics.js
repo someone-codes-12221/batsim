@@ -7,9 +7,9 @@ import {
   getArchetype,
   getArchetypeContactDamage,
   getArchetypeImpactStyle,
-  getDetonateRadius,
   getFortifyReflectDamage,
-  getScaleTier,
+  createAbilityStats,
+  upgradeAbilityStats,
   updateAbilities,
   updateCombatWinner,
   healBall
@@ -42,7 +42,6 @@ const KO_SLOW_DURATION = 0.85;
 const KO_SHARD_COUNT = 24;
 const SQUASH_DURATION = 0.12;
 const CAST_POP_DURATION = 0.2;
-const TIER_PULSE_DURATION = 0.42;
 
 function triggerSquash(ball, normalX, normalY) {
   ball.squashAngle = Math.atan2(normalY, normalX);
@@ -344,6 +343,7 @@ function makeBall(id, x, y, archetypeId) {
     castPulseTimer: 0,
     castPulseType: null,
     abilities: createAbilityStates(archetype),
+    abilityStats: createAbilityStats(archetype.id),
     stats: {
       damageDealt: 0,
       healingDone: 0,
@@ -433,8 +433,6 @@ export function createInitialState(
     floatingTexts: [],
     hpEvents: [],
     koShards: [],
-    tierPulseTimer: 0,
-    tierPulseTier: 0,
     audioEvents: [],
     introTimer: 0.5,
     hitStopTimer: 0,
@@ -456,7 +454,6 @@ export function createInitialState(
     nextCloneId: 1,
     damageCooldown: 0,
     elapsed: 0,
-    scaleTier: 0,
     suddenDeathActive: false,
     arenaInset: 0,
     arenaBounds: { left: 0, top: 0, right: width, bottom: height },
@@ -600,13 +597,17 @@ function separateBalls(a, b, nx, ny, overlap) {
 
 function reflectFortifyDamage(state, defender, attacker) {
   if (
+    defender.archetypeId !== "vanguard" ||
     defender.status.armorTimer <= 0 ||
     defender.status.armorReflectCooldown > 0 ||
     state.winner
   ) return;
 
   defender.status.armorReflectCooldown = FORTIFY_REFLECT_COOLDOWN;
-  dealDamage(state, defender, attacker, getFortifyReflectDamage(state), false, "shield");
+  dealDamage(state, defender, attacker, getFortifyReflectDamage(defender), false, "shield");
+  upgradeAbilityStats(state, defender, [
+    { key: "fortifyReflectDamage", amount: 1, cap: 12 }
+  ], "+1 REFLECT DMG");
 }
 
 function resolveBallCollision(state) {
@@ -720,10 +721,35 @@ function updateProjectiles(state, dt, width, height) {
     const dx = target.x - projectile.x;
     const dy = target.y - projectile.y;
     const hitRadius = target.radius + projectile.radius;
-    if (dx * dx + dy * dy <= hitRadius * hitRadius && target.status.phaseTimer <= 0) {
+    if (dx * dx + dy * dy <= hitRadius * hitRadius) {
+      if (target.status.phaseTimer > 0) {
+        if (!projectile.phaseNegated && target.archetypeId === "phantom") {
+          projectile.phaseNegated = true;
+          upgradeAbilityStats(state, target, [
+            { key: "phaseDuration", amount: 0.15, cap: 2.25 }
+          ], "+0.15s PHASE");
+        }
+        continue;
+      }
+
       dealDamage(state, owner, target, projectile.damage, false, "projectile");
       if (projectile.type === "siphon") {
         healWithFeedback(state, owner, projectile.heal);
+        owner.abilityStats.siphonHits += 1;
+        const changes = [{ key: "siphonDamage", amount: 1, cap: 16 }];
+        const labels = ["+1 DMG"];
+        if (owner.abilityStats.siphonHits % 2 === 0) {
+          changes.push({ key: "siphonHeal", amount: 1, cap: 8 });
+          labels.push("+1 HEAL");
+        }
+        upgradeAbilityStats(state, owner, changes, labels.join(" / "));
+      } else if (projectile.type === "shard") {
+        owner.abilityStats.shardHits += 1;
+        if (owner.abilityStats.shardHits % 2 === 0) {
+          upgradeAbilityStats(state, owner, [
+            { key: "shardCount", amount: 1, cap: 5 }
+          ], "+1 SHARD");
+        }
       } else if (projectile.slowDuration) {
         applySlow(target, projectile.slowMultiplier, projectile.slowDuration);
       }
@@ -735,8 +761,20 @@ function updateProjectiles(state, dt, width, height) {
   }
 }
 
+function registerMitosisTrigger(state, owner) {
+  const stats = owner.abilityStats;
+  stats.mitosisHitCounter += 1;
+  if (stats.mitosisHitCounter >= 2) {
+    stats.mitosisHitCounter = 0;
+    upgradeAbilityStats(state, owner, [
+      { key: "mitosisSpawnCount", amount: 1, cap: 5 },
+      { key: "mitosisCloneCap", amount: 1, cap: 8 }
+    ], "+1 CLONE / +1 CAP");
+  }
+}
+
 function explodePrimedClone(state, owner, target, clone, dx, dy) {
-  const radius = getDetonateRadius(state.scaleTier);
+  const radius = owner.abilityStats.detonateRadius;
   addCombatEffect(state, {
     type: "detonate",
     x: clone.x,
@@ -754,7 +792,13 @@ function explodePrimedClone(state, owner, target, clone, dx, dy) {
   spawnSkidDecal(state, clone.x, clone.y, Math.atan2(owner.vy, owner.vx) + Math.PI, 1.4, 2.4);
   state.hitStopTimer = Math.max(state.hitStopTimer, 0.045);
   emitAudio(state, "detonate");
-  if (dx * dx + dy * dy <= hitRadius * hitRadius) dealDamage(state, owner, target, 8, true, "ability");
+  if (dx * dx + dy * dy <= hitRadius * hitRadius) {
+    dealDamage(state, owner, target, 8, true, "ability");
+    upgradeAbilityStats(state, owner, [
+      { key: "detonateRadius", amount: 15, cap: 175 }
+    ], "+15px");
+    registerMitosisTrigger(state, owner);
+  }
   updateCombatWinner(state);
 }
 
@@ -771,6 +815,9 @@ function updateStaticNodes(state, dt) {
     const reach = target.radius + node.radius + 2;
     if (dx * dx + dy * dy <= reach * reach) {
       dealDamage(state, owner, target, node.damage, false, "ability");
+      upgradeAbilityStats(state, owner, [
+        { key: "overchargeNodes", amount: 1, cap: 7 }
+      ], "+1 NODE");
       spawnImpactParticles(state, node.x, node.y, "#C4A455", 6, 0.7, owner, target);
       emitAudio(state, "arc-zap");
       state.staticNodes.splice(index, 1);
@@ -788,6 +835,8 @@ function updateGravityWells(state, dt) {
     const owner = well.ownerId === first.id ? first : well.ownerId === second.id ? second : null;
     const target = owner === first ? second : owner === second ? first : null;
     if (!owner || !target) { state.gravityWells.splice(index, 1); continue; }
+    well.radius = owner.abilityStats.wellRadius;
+    well.damage = owner.abilityStats.wellDamage;
     const dx = well.x - target.x, dy = well.y - target.y;
     const distance = Math.hypot(dx, dy);
     if (distance < well.radius + target.radius && distance > 0.001) {
@@ -798,7 +847,23 @@ function updateGravityWells(state, dt) {
     well.tickTimer -= dt;
     while (well.tickTimer <= 1e-9 && !state.winner) {
       if (distance <= well.radius + target.radius) {
-        dealDamage(state, owner, target, well.damage, false, "ability");
+        const dealt = dealDamage(state, owner, target, well.damage, false, "ability");
+        if (dealt > 0) {
+          owner.abilityStats.wellTicks += 1;
+          const changes = [];
+          const labels = [];
+          if (owner.abilityStats.wellTicks % 3 === 0) {
+            changes.push({ key: "wellRadius", amount: 12, cap: 160 });
+            labels.push("+12px");
+          }
+          if (owner.abilityStats.wellTicks % 6 === 0) {
+            changes.push({ key: "wellDamage", amount: 1, cap: 5 });
+            labels.push("+1 TICK DMG");
+          }
+          if (changes.length) upgradeAbilityStats(state, owner, changes, labels.join(" / "));
+          well.radius = owner.abilityStats.wellRadius;
+          well.damage = owner.abilityStats.wellDamage;
+        }
         updateCombatWinner(state);
       }
       well.tickTimer += 0.5;
@@ -885,6 +950,7 @@ function updateClones(state, dt, width, height) {
     const hitRadius = target.radius + clone.radius;
     if (dx * dx + dy * dy <= hitRadius * hitRadius) {
       dealDamage(state, owner, target, CLONE_CONTACT_DAMAGE, false, "ability");
+      registerMitosisTrigger(state, owner);
       addCombatEffect(state, {
         type: "clone-burst",
         x: clone.x,
@@ -994,17 +1060,7 @@ export function stepSimulation(
   state.width = width;
   state.height = height;
   state.elapsed += dt;
-  const previousScaleTier = state.scaleTier;
   const wasSuddenDeath = state.suddenDeathActive;
-  state.scaleTier = getScaleTier(state.elapsed);
-  if (state.scaleTier > previousScaleTier) {
-    state.tierPulseTimer = TIER_PULSE_DURATION;
-    state.tierPulseTier = state.scaleTier;
-    state.bannerText = "TIER UP";
-    state.bannerKind = "tier";
-    state.bannerTimer = state.bannerDuration = 0.9;
-  }
-  state.tierPulseTimer = Math.max(0, state.tierPulseTimer - dt);
   updateSuddenDeathBounds(state, width, height);
   if (!wasSuddenDeath && state.suddenDeathActive) {
     state.bannerText = "SUDDEN DEATH";
