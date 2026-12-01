@@ -204,7 +204,12 @@ h1 span {
   white-space: nowrap;
 }
 
+.health-meter {
+  position: relative;
+}
+
 .health-track {
+  position: relative;
   height: 5px;
   overflow: hidden;
   border: 1px solid #292D36;
@@ -212,12 +217,60 @@ h1 span {
   background: #1A1D23;
 }
 
+.health-trail,
 .health-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
   width: 100%;
   height: 100%;
   border-radius: inherit;
+}
+
+.health-trail {
+  z-index: 0;
+  background: color-mix(in srgb, var(--fighter-accent, var(--one)) 64%, #D9DDE3);
+  opacity: 0.62;
+  transition: width 350ms ease-out;
+}
+
+.health-fill {
+  z-index: 1;
   background: var(--fighter-accent, var(--one));
   transition: width 100ms linear;
+}
+
+.hp-delta {
+  position: absolute;
+  z-index: 2;
+  top: -8px;
+  right: 5px;
+  opacity: 0;
+  color: #E5E7EB;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+  white-space: nowrap;
+  text-shadow: 0 1px 0 #0D0E11, 1px 0 0 #0D0E11, -1px 0 0 #0D0E11;
+}
+
+.hp-delta.is-pulse-a {
+  animation: hp-delta-fade-a 600ms ease-out both;
+}
+
+.hp-delta.is-pulse-b {
+  animation: hp-delta-fade-b 600ms ease-out both;
+}
+
+@keyframes hp-delta-fade-a {
+  0%, 12% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-7px); }
+}
+
+@keyframes hp-delta-fade-b {
+  0%, 12% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-7px); }
 }
 
 .ability-cooldowns {
