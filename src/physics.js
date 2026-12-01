@@ -556,6 +556,11 @@ export function stepSimulation(
       state.shakeTimer = Math.max(state.shakeTimer, 0.12);
       state.shakeStrength = Math.max(state.shakeStrength, 3.5);
       emitAudio(state, ball.archetypeId === "titan" ? "shockwave" : "ability-hit");
+      if (target.hp <= 0 && beforeHp > 0) {
+        state.shakeTimer = Math.max(state.shakeTimer, 0.18);
+        state.shakeStrength = Math.max(state.shakeStrength, 5);
+        emitAudio(state, "ko");
+      }
     }
     if (ball.hp > beforeSelfHp) spawnCombatText(state, ball.x, ball.y - ball.radius - 8, "+" + Math.ceil(ball.hp - beforeSelfHp), "#7FA68A");
     for (let i = 0; i < ball.abilities.length; i += 1) {
