@@ -224,7 +224,7 @@ h1 span {
 
 .ability-cooldown-heading {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: auto auto minmax(0, 1fr);
   align-items: center;
   gap: 4px;
   margin-bottom: 4px;
@@ -246,6 +246,16 @@ h1 span {
   font-size: 6.5px;
   letter-spacing: 0.01em;
   font-variant-numeric: tabular-nums;
+}
+
+.ability-cooldown-stat::before {
+  content: "·";
+  padding-right: 3px;
+  color: #747D89;
+}
+
+.ability-cooldown-heading span:last-child {
+  justify-self: end;
 }
 
 .ability-cooldown-heading span:last-child {
