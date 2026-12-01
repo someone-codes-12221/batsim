@@ -1,4 +1,4 @@
-import { getArchetype } from "./abilities.js?v=8";
+import { getArchetype, getFighterVisualProfile } from "./abilities.js?v=8";
 
 const ARENA_COLOR = "#14161B";
 const TEXT_COLOR = "#F0F1F3";
@@ -329,7 +329,7 @@ function drawLeechAccessory(context, ball, elapsed) {
 }
 
 function drawSplitterAccessory(context, ball, state) {
-  const count = Math.max(2, Math.min(5, 2 + state.scaleTier));
+  const count = getFighterVisualProfile("splitter", state.scaleTier).nucleusDots;
   const scatter = ball.castPulseType === "mitosis"
     ? 1 - Math.min(1, ball.castPulseTimer / 0.2) : 1;
   context.fillStyle = "#E0C18A";
