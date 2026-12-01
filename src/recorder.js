@@ -1,3 +1,5 @@
+import { startRecordingAudio, stopRecordingAudio } from "./audio.js?v=5";
+
 const VIDEO_WIDTH = 540;
 const VIDEO_HEIGHT = 960;
 const VIDEO_FPS = 60;
@@ -25,8 +27,6 @@ export function createMatchRecorder({
   arenaCanvas,
   getState,
   getAudioStream,
-  startRecordingAudio,
-  stopRecordingAudio,
   getArchetype,
   getAbilityHudStat,
   onStateChange = () => {},
