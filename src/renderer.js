@@ -235,18 +235,35 @@ function drawKoShards(context, state) {
   context.globalAlpha = 1;
 }
 
-function drawRotatedPolygon(context, centerX, centerY, angle, points) {
+function drawRotatedPolygon(context, cx, cy, angle, x1, y1, x2, y2, x3, y3, x4, y4, x5, y5) {
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
   context.beginPath();
-  for (let i = 0; i < points.length; i += 1) {
-    const point = points[i];
-    const x = centerX + point[0] * cos - point[1] * sin;
-    const y = centerY + point[0] * sin + point[1] * cos;
-    if (i === 0) context.moveTo(x, y);
-    else context.lineTo(x, y);
+  context.moveTo(cx + x1 * cos - y1 * sin, cy + x1 * sin + y1 * cos);
+  context.lineTo(cx + x2 * cos - y2 * sin, cy + x2 * sin + y2 * cos);
+  context.lineTo(cx + x3 * cos - y3 * sin, cy + x3 * sin + y3 * cos);
+  context.lineTo(cx + x4 * cos - y4 * sin, cy + x4 * sin + y4 * cos);
+  if (Number.isFinite(x5) && Number.isFinite(y5)) {
+    context.lineTo(cx + x5 * cos - y5 * sin, cy + x5 * sin + y5 * cos);
   }
   context.closePath();
+}
+
+function drawRotatedCrescent(context, cx, cy, angle) {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const x0 = cx - 5 * cos + 5 * sin;
+  const y0 = cy - 5 * sin - 5 * cos;
+  const x1 = cx + 5 * cos + sin;
+  const y1 = cy + 5 * sin - cos;
+  const x2 = cx + 3 * cos - 6 * sin;
+  const y2 = cy + 3 * sin + 6 * cos;
+  const x3 = cx - 5 * cos + 5 * sin;
+  const y3 = cy - 5 * sin - 5 * cos;
+  context.beginPath();
+  context.moveTo(x0, y0);
+  context.quadraticCurveTo(x1, y1, x2, y2);
+  context.quadraticCurveTo(cx + sin, cy - cos, x3, y3);
 }
 
 function drawVanguardAccessory(context, ball, opponent, elapsed) {
@@ -258,9 +275,8 @@ function drawVanguardAccessory(context, ball, opponent, elapsed) {
   context.fillStyle = "#252A32";
   context.strokeStyle = "#89919D";
   context.lineWidth = 1.2;
-  drawRotatedPolygon(context, ball.x, ball.y, angle, [
-    [r + 5, 0], [r - 7, -8], [r - 4, 0], [r - 7, 8]
-  ]);
+  drawRotatedPolygon(context, ball.x, ball.y, angle,
+    r + 5, 0, r - 7, -8, r - 4, 0, r - 7, 8);
   context.fill();
   context.stroke();
 
@@ -272,9 +288,8 @@ function drawVanguardAccessory(context, ball, opponent, elapsed) {
       const a = elapsed * 0.08 + i * Math.PI / 2 + 0.22;
       const x = ball.x + Math.cos(a) * radius;
       const y = ball.y + Math.sin(a) * radius;
-      drawRotatedPolygon(context, x, y, a + Math.PI / 2, [
-        [-7, -4], [5, -4], [8, 4]
-      ]);
+      drawRotatedPolygon(context, x, y, a + Math.PI / 2,
+        -7, -4, 5, -4, 8, 4, 8, 4);
       context.stroke();
     }
   }
@@ -318,22 +333,7 @@ function drawLeechAccessory(context, ball, elapsed) {
     const angle = -elapsed * 0.52 + i * Math.PI;
     const x = ball.x + Math.cos(angle) * orbit;
     const y = ball.y + Math.sin(angle) * orbit;
-    const rotation = angle + Math.PI / 2;
-    const cos = Math.cos(rotation);
-    const sin = Math.sin(rotation);
-    const point = (px, py) => [
-      x + px * cos - py * sin,
-      y + px * sin + py * cos
-    ];
-    const p0 = point(-5, -5);
-    const p1 = point(5, -1);
-    const p2 = point(3, 6);
-    const p3 = point(0, 1);
-    const p4 = point(-5, -5);
-    context.beginPath();
-    context.moveTo(p0[0], p0[1]);
-    context.quadraticCurveTo(p1[0], p1[1], p2[0], p2[1]);
-    context.quadraticCurveTo(p3[0], p3[1], p4[0], p4[1]);
+    drawRotatedCrescent(context, x, y, angle + Math.PI / 2);
     context.fill();
   }
 }
@@ -372,13 +372,12 @@ function drawTitanAccessory(context, ball) {
     const halfWidth = shieldActive ? 5 : 3.8;
     const cx = ball.x + Math.cos(angle) * mid;
     const cy = ball.y + Math.sin(angle) * mid;
-    drawRotatedPolygon(context, cx, cy, angle, [
-      [-halfLength, -halfWidth],
-      [halfLength - 3, -halfWidth],
-      [halfLength + 2, 0],
-      [halfLength - 3, halfWidth],
-      [-halfLength, halfWidth]
-    ]);
+    drawRotatedPolygon(context, cx, cy, angle,
+      -halfLength, -halfWidth,
+      halfLength - 3, -halfWidth,
+      halfLength + 2, 0,
+      halfLength - 3, halfWidth,
+      -halfLength, halfWidth);
     context.fill();
     context.stroke();
   }
