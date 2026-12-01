@@ -91,7 +91,6 @@ let selectorWasRunning = false;
 let accumulator = 0;
 let previousFrameTime = 0;
 let hudCache = null;
-let statLabelsTier = -1;
 let vignetteClassActive = false;
 elements.abilityBars = [];
 
@@ -156,7 +155,6 @@ function buildAbilityBars() {
   elements.abilitiesOne.replaceChildren();
   elements.abilitiesTwo.replaceChildren();
   elements.abilityBars = [];
-  statLabelsTier = -1;
 
   state.balls.forEach((ball, fighterIndex) => {
     const host = fighterIndex === 0 ? elements.abilitiesOne : elements.abilitiesTwo;
@@ -201,6 +199,8 @@ function buildAbilityBars() {
         definition: ability,
         abilityId: ability.id,
         stat,
+        lastStat: null,
+        pulseUntil: 0,
         container,
         fill,
         track,
@@ -214,18 +214,30 @@ function buildAbilityBars() {
 }
 
 function updateAbilityStatLabels() {
-  if (statLabelsTier === state.scaleTier) return;
-
+  const now = performance.now();
   for (const bar of elements.abilityBars) {
     const ball = state.balls[bar.fighterIndex];
-    bar.stat.textContent = getAbilityHudStat(
+    const nextStat = getAbilityHudStat(
       ball.archetypeId,
       bar.abilityId,
-      state.scaleTier
+      ball.abilityStats
     );
+    if (bar.lastStat !== nextStat) {
+      const initialValue = bar.lastStat === null;
+      bar.lastStat = nextStat;
+      bar.stat.textContent = nextStat;
+      if (!initialValue) {
+        bar.stat.classList.remove("is-upgrading");
+        void bar.stat.offsetWidth;
+        bar.stat.classList.add("is-upgrading");
+        bar.pulseUntil = now + 250;
+      }
+    }
+    if (bar.pulseUntil > 0 && now >= bar.pulseUntil) {
+      bar.stat.classList.remove("is-upgrading");
+      bar.pulseUntil = 0;
+    }
   }
-
-  statLabelsTier = state.scaleTier;
 }
 
 function updateRosterPreview() {
