@@ -766,10 +766,17 @@ function registerMitosisTrigger(state, owner) {
   stats.mitosisHitCounter += 1;
   if (stats.mitosisHitCounter >= 2) {
     stats.mitosisHitCounter = 0;
-    upgradeAbilityStats(state, owner, [
-      { key: "mitosisSpawnCount", amount: 1, cap: 5 },
-      { key: "mitosisCloneCap", amount: 1, cap: 8 }
-    ], "+1 CLONE / +1 CAP");
+    const changes = [];
+    const labels = [];
+    if (stats.mitosisSpawnCount < 5) {
+      changes.push({ key: "mitosisSpawnCount", amount: 1, cap: 5 });
+      labels.push("+1 CLONE");
+    }
+    if (stats.mitosisCloneCap < 8) {
+      changes.push({ key: "mitosisCloneCap", amount: 1, cap: 8 });
+      labels.push("+1 CAP");
+    }
+    if (changes.length) upgradeAbilityStats(state, owner, changes, labels.join(" / "));
   }
 }
 
