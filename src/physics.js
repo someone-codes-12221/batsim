@@ -201,8 +201,11 @@ function spawnWallScratches(state, ball, normalX, normalY) {
 }
 
 function triggerImpactCamera(state, strength = 4, duration = 0.12) {
+  const shakeWasActive = state.shakeTimer > 0;
   state.shakeTimer = Math.max(state.shakeTimer, duration);
-  state.shakeDuration = Math.max(state.shakeDuration || 0, duration);
+  state.shakeDuration = shakeWasActive
+    ? Math.max(state.shakeDuration || 0, duration)
+    : duration;
   state.shakeStrength = Math.max(state.shakeStrength, strength);
   state.shakePhase = Math.random() * Math.PI * 2;
   state.vignetteTimer = 0.12;
