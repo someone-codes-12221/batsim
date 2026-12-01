@@ -147,8 +147,8 @@ function spawnIceFlake(state, x, y, color) {
   const particle = acquireParticle(state);
   Object.assign(particle, {
     x, y, vx: (Math.random() - 0.5) * 22, vy: 8 + Math.random() * 18,
-    size: 1.5 + Math.random() * 1.8, baseSize: 2, life: 0.15,
-    maxLife: 0.15, age: 0, color: color || "#E5E7EB",
+    size: 1.5 + Math.random() * 1.8, baseSize: 2, life: 0.26,
+    maxLife: 0.26, age: 0, color: color || "#E5E7EB",
     shape: "flake", rotation: Math.random() * Math.PI,
     spin: (Math.random() - 0.5) * 4, drag: 0.95, homeId: 0,
     flakeTimer: 0, jitter: 0
@@ -158,8 +158,12 @@ function spawnIceFlake(state, x, y, color) {
 
 function createImpactDecal(state, x, y, angle, length, width, life, type) {
   if (state.impactDecals.length >= MAX_IMPACT_DECALS) {
-    const oldest = state.impactDecals.shift();
-    if (state.decalPool.length < MAX_DECAL_POOL) state.decalPool.push(oldest);
+    const oldest = state.impactDecals[0];
+    if (oldest) {
+      oldest.life = Math.min(oldest.life, 0.14);
+      oldest.fadeOut = true;
+    }
+    return;
   }
   const decal = state.decalPool.pop() || {};
   Object.assign(decal, {
@@ -1124,7 +1128,9 @@ function updateAbilityAmbientParticles(state, ball, opponent, dt) {
     (status.slowEffects && status.slowEffects.length > 0);
 
   if (ball.archetypeId === "splitter") {
-    active = active || state.clones.some((clone) => clone.ownerId === ball.id);
+    for (let index = 0; index < state.clones.length; index += 1) {
+      if (state.clones[index].ownerId === ball.id) { active = true; break; }
+    }
   }
   if (!active) {
     status.ambientTimer = 0;
