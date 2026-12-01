@@ -130,10 +130,13 @@ function clampBallSpeed(ball) {
     (dashActive ? DASH_SPEED_MULTIPLIER : 1) *
     (boosted ? ball.status.speedBoostMultiplier : 1);
 
+  const minimumSpeed = ball.status.speedMultiplier < 1
+    ? requestedSpeed
+    : Math.min(MIN_SPEED, ball.baseSpeed);
   const targetSpeed = ball.status.knockbackTimer > 0
     ? ball.status.knockbackSpeed
     : Math.max(
-        Math.min(MIN_SPEED, ball.baseSpeed),
+        minimumSpeed,
         Math.min(
           dashActive
             ? ball.baseSpeed * DASH_SPEED_MULTIPLIER
@@ -270,8 +273,10 @@ function updateProjectiles(state, dt, width, height) {
     const target = state.balls.find((ball) => ball.id !== projectile.ownerId);
     if (!owner || !target) continue;
 
-    projectile.lifetime -= dt;
-    if (projectile.lifetime !== undefined && projectile.lifetime <= 0) continue;
+    if (Number.isFinite(projectile.lifetime)) {
+      projectile.lifetime -= dt;
+      if (projectile.lifetime <= 0) continue;
+    }
 
     if (projectile.type === "siphon") {
       const desiredAngle = Math.atan2(target.y - projectile.y, target.x - projectile.x);
