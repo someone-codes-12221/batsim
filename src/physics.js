@@ -126,10 +126,10 @@ function updateWinner(state) {
   }
 }
 
-function getContactDamage(attacker, opponent, state) {
+function getSpecialHitDamage(attacker, opponent, state) {
   const hook = getArchetype(attacker.archetypeId).hooks.onHit;
   const specialDamage = hook({ ball: attacker, opponent, state });
-  return Number.isFinite(specialDamage) ? specialDamage : CONTACT_DAMAGE;
+  return Number.isFinite(specialDamage) ? Math.max(0, specialDamage) : null;
 }
 
 function resolveBallCollision(state) {
@@ -163,14 +163,29 @@ function resolveBallCollision(state) {
     b.vx -= relativeNormalSpeed * nx;
     b.vy -= relativeNormalSpeed * ny;
 
-    if (state.damageCooldown <= 0 && !state.winner) {
-      // Each fighter's onHit hook can override its outgoing contact damage.
-      const damageToB = getContactDamage(a, b, state);
-      const damageToA = getContactDamage(b, a, state);
-      b.hp = Math.max(0, b.hp - damageToB);
-      a.hp = Math.max(0, a.hp - damageToA);
-      state.damageCooldown = DAMAGE_COOLDOWN;
-      updateWinner(state);
+    if (!state.winner) {
+      // Special impacts are checked even during the ordinary contact cooldown.
+      // This guarantees a dash hit lands without re-enabling repeated base damage.
+      const specialDamageToB = getSpecialHitDamage(a, b, state);
+      const specialDamageToA = getSpecialHitDamage(b, a, state);
+      const contactReady = state.damageCooldown <= 0;
+
+      if (
+        contactReady ||
+        specialDamageToB !== null ||
+        specialDamageToA !== null
+      ) {
+        b.hp = Math.max(
+          0,
+          b.hp - (specialDamageToB ?? (contactReady ? CONTACT_DAMAGE : 0))
+        );
+        a.hp = Math.max(
+          0,
+          a.hp - (specialDamageToA ?? (contactReady ? CONTACT_DAMAGE : 0))
+        );
+        state.damageCooldown = DAMAGE_COOLDOWN;
+        updateWinner(state);
+      }
     }
   }
 
