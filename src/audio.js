@@ -129,6 +129,12 @@ export function createAudioController() {
     if (audioContext.state === "closed") return;
 
     switch (event.type) {
+      case "faceoff-start":
+        tone({ frequency: 88, endFrequency: 62, duration: 0.22, type: "sine", volume: 0.105, filter: 240 });
+        break;
+      case "faceoff-launch":
+        tone({ frequency: 520, endFrequency: 185, duration: 0.12, type: "triangle", volume: 0.16, filter: 1500 });
+        break;
       case "wall":
         tone({ frequency: 105, endFrequency: 62, duration: 0.085, type: "triangle", volume: 0.12, filter: 420 });
         break;

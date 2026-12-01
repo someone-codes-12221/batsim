@@ -567,6 +567,44 @@ function drawTierPulse(context, ball, state) {
   context.stroke();
 }
 
+function drawFaceoffIntro(context, state) {
+  if (!(state.introTimer > 0)) return;
+  const progress = Math.max(0, Math.min(1, 1 - state.introTimer / 0.5));
+  for (const ball of state.balls) {
+    const angle = ball.launchAngle;
+    const ux = Math.cos(angle), uy = Math.sin(angle);
+    const start = ball.radius + 5;
+    const end = start + 23;
+    const tipX = ball.x + ux * end;
+    const tipY = ball.y + uy * end;
+    context.globalAlpha = 0.78;
+    context.strokeStyle = ball.color;
+    context.fillStyle = ball.color;
+    context.lineWidth = 2;
+    context.lineCap = "round";
+    context.beginPath();
+    context.moveTo(ball.x + ux * start, ball.y + uy * start);
+    context.lineTo(tipX, tipY);
+    context.stroke();
+    context.beginPath();
+    context.moveTo(tipX, tipY);
+    context.lineTo(tipX - ux * 6 - uy * 4, tipY - uy * 6 + ux * 4);
+    context.moveTo(tipX, tipY);
+    context.lineTo(tipX - ux * 6 + uy * 4, tipY - uy * 6 - ux * 4);
+    context.stroke();
+
+    const pulseRadius = ball.radius + 8 + progress * 36;
+    context.globalAlpha = 0.5 * (1 - progress * 0.72);
+    context.strokeStyle = "#D7DCE4";
+    context.lineWidth = 1.6;
+    context.beginPath();
+    context.arc(ball.x, ball.y, pulseRadius, 0, TAU);
+    context.stroke();
+  }
+  context.globalAlpha = 1;
+  context.lineCap = "butt";
+}
+
 function drawBall(context, ball, opponent, state) {
   const castProgress = ball.castPulseTimer > 0
     ? 1 - ball.castPulseTimer / 0.2 : 1;
@@ -646,6 +684,7 @@ export function renderArena(context, state) {
   }
   drawFloatingText(context, state);
   drawKoShards(context, state);
+  drawFaceoffIntro(context, state);
 
   context.setTransform(1, 0, 0, 1, 0, 0);
   context.globalAlpha = 1;
