@@ -26,6 +26,51 @@ const CLONE_SPEED = 390;
 const FORTIFY_REFLECT_COOLDOWN = 0.25;
 const CLONE_CONTACT_DAMAGE = 5;
 const SHOCKWAVE_EFFECT_DURATION = 0.22;
+const MAX_IMPACT_PARTICLES = 60;
+const MAX_FLOATING_TEXT = 25;
+const TRAIL_LENGTH = 6;
+const DASH_TRAIL_LENGTH = 10;
+
+function spawnImpactParticles(state, x, y, color = "#C9CDD4", count = 8, force = 1) {
+  for (let i = 0; i < count && state.particles.length < MAX_IMPACT_PARTICLES; i += 1) {
+    const angle = Math.PI * 2 * i / count + Math.random() * 0.22;
+    const speed = (38 + Math.random() * 78) * force;
+    state.particles.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
+      size: 2 + Math.random() * 2.5, life: 0.24 + Math.random() * 0.16,
+      maxLife: 0.4, color, shape: i % 2 ? "square" : "circle" });
+  }
+}
+function spawnCombatText(state, x, y, value, color = "#E5E7EB") {
+  if (state.floatingTexts.length >= MAX_FLOATING_TEXT) state.floatingTexts.splice(0, 1);
+  state.floatingTexts.push({ x, y, text: value, color, life: 0.72, maxLife: 0.72 });
+}
+function emitAudio(state, type) {
+  if (state.audioEvents.length >= 24) state.audioEvents.splice(0, 1);
+  state.audioEvents.push({ type, id: state.nextAudioEventId++ });
+}
+function dealDamage(state, attacker, target, amount, heavy = false) {
+  const before = target.hp;
+  const applied = applyDamage(state, attacker, target, amount);
+  if (applied > 0) {
+    target.status.hitFlashTimer = 0.075;
+    spawnCombatText(state, target.x, target.y - target.radius - 8, "-" + Math.ceil(applied));
+    spawnImpactParticles(state, target.x, target.y, "#D6D9DE", 7, heavy ? 1.3 : 1);
+    state.hitStopTimer = Math.max(state.hitStopTimer, heavy ? 0.045 : 0.018);
+    if (heavy) { state.shakeTimer = Math.max(state.shakeTimer, 0.12); state.shakeStrength = Math.max(state.shakeStrength, 4); }
+    if (target.hp <= 0 && before > 0) {
+      state.shakeTimer = Math.max(state.shakeTimer, 0.18);
+      state.shakeStrength = Math.max(state.shakeStrength, 5);
+      emitAudio(state, "ko");
+    }
+  }
+  return applied;
+}
+function healWithFeedback(state, ball, amount) {
+  const before = ball.hp;
+  healBall(ball, amount);
+  const healed = ball.hp - before;
+  if (healed > 0) spawnCombatText(state, ball.x, ball.y - ball.radius - 8, "+" + Math.ceil(healed), "#7FA68A");
+}
 
 function makeBall(id, x, y, archetypeId) {
   const archetype = getArchetype(archetypeId);
@@ -62,7 +107,9 @@ function makeBall(id, x, y, archetypeId) {
       dashTimer: 0,
       radiusBonus: 0,
       contactDamageBonus: 0,
-      tether: null
+      tether: null,
+      hitFlashTimer: 0,
+      trail: []
     }
   };
 }
@@ -115,6 +162,13 @@ export function createInitialState(
     projectiles: [],
     clones: [],
     effects: [],
+    particles: [],
+    floatingTexts: [],
+    audioEvents: [],
+    hitStopTimer: 0,
+    shakeTimer: 0,
+    shakeStrength: 0,
+    nextAudioEventId: 1,
     nextProjectileId: 1,
     nextCloneId: 1,
     damageCooldown: 0,
@@ -193,6 +247,7 @@ function resolveWallCollision(ball, width, height, state) {
 
   if (bounced) {
     getArchetype(ball.archetypeId).hooks.onWallBounce({ ball, state });
+    emitAudio(state, "wall");
   }
 }
 
@@ -212,7 +267,7 @@ function reflectFortifyDamage(state, defender, attacker) {
   ) return;
 
   defender.status.armorReflectCooldown = FORTIFY_REFLECT_COOLDOWN;
-  applyDamage(state, defender, attacker, getFortifyReflectDamage(state));
+  dealDamage(state, defender, attacker, getFortifyReflectDamage(state));
 }
 
 function resolveBallCollision(state) {
@@ -228,6 +283,8 @@ function resolveBallCollision(state) {
   const nx = distance > 0.0001 ? dx / distance : 1;
   const ny = distance > 0.0001 ? dy / distance : 0;
   separateBalls(a, b, nx, ny, minimumDistance - distance);
+  spawnImpactParticles(state, (a.x + b.x) * 0.5, (a.y + b.y) * 0.5, "#C9CDD4", 8);
+  emitAudio(state, "collision");
 
   const relativeNormalSpeed = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
   if (relativeNormalSpeed < 0 && !state.winner) {
@@ -238,18 +295,23 @@ function resolveBallCollision(state) {
 
     const specialDamageToB = getAbilityHitDamage(a, b, state);
     const specialDamageToA = getAbilityHitDamage(b, a, state);
+    if (specialDamageToA !== null || specialDamageToB !== null) {
+      state.hitStopTimer = Math.max(state.hitStopTimer, 0.045);
+      state.shakeTimer = Math.max(state.shakeTimer, 0.12);
+      state.shakeStrength = Math.max(state.shakeStrength, 3.5);
+    }
     const contactReady = state.damageCooldown <= 0;
 
     if (specialDamageToB !== null) {
-      applyDamage(state, a, b, specialDamageToB);
+      dealDamage(state, a, b, specialDamageToB);
     } else if (contactReady) {
-      applyDamage(state, a, b, getArchetypeContactDamage(a));
+      dealDamage(state, a, b, getArchetypeContactDamage(a));
     }
 
     if (specialDamageToA !== null) {
-      applyDamage(state, b, a, specialDamageToA);
+      dealDamage(state, b, a, specialDamageToA);
     } else if (contactReady) {
-      applyDamage(state, b, a, getArchetypeContactDamage(b));
+      dealDamage(state, b, a, getArchetypeContactDamage(b));
     }
 
     if (contactReady) state.damageCooldown = CONTACT_DAMAGE_COOLDOWN;
@@ -318,12 +380,14 @@ function updateProjectiles(state, dt, width, height) {
     const dy = target.y - projectile.y;
     const hitRadius = target.radius + projectile.radius;
     if (dx * dx + dy * dy <= hitRadius * hitRadius) {
-      applyDamage(state, owner, target, projectile.damage);
+      dealDamage(state, owner, target, projectile.damage);
       if (projectile.type === "siphon") {
-        healBall(owner, projectile.heal);
+        healWithFeedback(state, owner, projectile.heal);
       } else if (projectile.slowDuration) {
         applySlow(target, projectile.slowMultiplier, projectile.slowDuration);
       }
+      spawnImpactParticles(state, target.x, target.y, "#A8C0D3", 7);
+      emitAudio(state, projectile.type === "siphon" ? "pulse" : "crystal");
       updateCombatWinner(state);
       state.projectiles.splice(index, 1);
     }
@@ -343,9 +407,12 @@ function explodePrimedClone(state, owner, target, clone, dx, dy) {
   });
 
   const hitRadius = radius + target.radius;
-  if (dx * dx + dy * dy <= hitRadius * hitRadius) {
-    applyDamage(state, owner, target, 8);
-  }
+  spawnImpactParticles(state, clone.x, clone.y, "#D7D4C9", 10, 1.35);
+  state.shakeTimer = Math.max(state.shakeTimer, 0.14);
+  state.shakeStrength = Math.max(state.shakeStrength, 4);
+  state.hitStopTimer = Math.max(state.hitStopTimer, 0.045);
+  emitAudio(state, "detonate");
+  if (dx * dx + dy * dy <= hitRadius * hitRadius) dealDamage(state, owner, target, 8, true);
   updateCombatWinner(state);
 }
 
@@ -426,7 +493,7 @@ function updateClones(state, dt, width, height) {
     const dy = target.y - clone.y;
     const hitRadius = target.radius + clone.radius;
     if (dx * dx + dy * dy <= hitRadius * hitRadius) {
-      applyDamage(state, owner, target, CLONE_CONTACT_DAMAGE);
+      dealDamage(state, owner, target, CLONE_CONTACT_DAMAGE);
       addCombatEffect(state, {
         type: "clone-burst",
         x: clone.x,
@@ -437,6 +504,8 @@ function updateClones(state, dt, width, height) {
         color: "#C9974A"
       });
       updateCombatWinner(state);
+      spawnImpactParticles(state, clone.x, clone.y, "#D8B879", 8);
+      emitAudio(state, "pop");
       state.clones.splice(index, 1);
     }
   }
@@ -461,6 +530,10 @@ export function stepSimulation(
   if (!state || state.winner || !Number.isFinite(deltaTime) || deltaTime <= 0) return;
 
   const dt = Math.min(deltaTime, 0.05);
+  state.hitStopTimer = Math.max(0, state.hitStopTimer - deltaTime);
+  state.shakeTimer = Math.max(0, state.shakeTimer - deltaTime);
+  state.shakeStrength = state.shakeTimer > 0 ? Math.max(0, state.shakeStrength - deltaTime * 18) : 0;
+  if (state.hitStopTimer > 0) return;
   state.width = width;
   state.height = height;
   state.elapsed += dt;
@@ -468,7 +541,32 @@ export function stepSimulation(
   state.damageCooldown = Math.max(0, state.damageCooldown - dt);
 
   for (let index = 0; index < state.balls.length; index += 1) {
-    updateAbilities(state.balls[index], state.balls[1 - index], state, dt);
+    const ball = state.balls[index];
+    const beforeHp = state.balls[1 - index].hp;
+    const beforeSelfHp = ball.hp;
+    const beforeCooldowns = ball.abilities.map((ability) => ability.cooldownRemaining);
+    updateAbilities(ball, state.balls[1 - index], state, dt);
+    const target = state.balls[1 - index];
+    if (target.hp < beforeHp) {
+      const damage = beforeHp - target.hp;
+      target.status.hitFlashTimer = 0.075;
+      spawnCombatText(state, target.x, target.y - target.radius - 8, "-" + Math.ceil(damage));
+      spawnImpactParticles(state, target.x, target.y, "#D6D9DE", 8, 1.2);
+      state.hitStopTimer = Math.max(state.hitStopTimer, 0.045);
+      state.shakeTimer = Math.max(state.shakeTimer, 0.12);
+      state.shakeStrength = Math.max(state.shakeStrength, 3.5);
+      emitAudio(state, ball.archetypeId === "titan" ? "shockwave" : "ability-hit");
+    }
+    if (ball.hp > beforeSelfHp) spawnCombatText(state, ball.x, ball.y - ball.radius - 8, "+" + Math.ceil(ball.hp - beforeSelfHp), "#7FA68A");
+    for (let i = 0; i < ball.abilities.length; i += 1) {
+      if (beforeCooldowns[i] <= 0 && ball.abilities[i].cooldownRemaining > 0) {
+        const id = ball.abilities[i].id;
+        const sound = id === "dash" || id === "shockwave" ? "whoosh"
+          : id === "nova" || id === "shard" ? "crystal"
+            : id === "mitosis" || id === "detonate" ? "pop" : "pulse";
+        emitAudio(state, sound);
+      }
+    }
     if (state.winner) return;
   }
 
@@ -479,6 +577,10 @@ export function stepSimulation(
   updateEffects(state, dt);
 
   for (const ball of state.balls) {
+    ball.status.hitFlashTimer = Math.max(0, ball.status.hitFlashTimer - dt);
+    const trailLimit = ball.status.dashTimer > 0 ? DASH_TRAIL_LENGTH : TRAIL_LENGTH;
+    if (ball.status.trail.length >= trailLimit) ball.status.trail.splice(0, ball.status.trail.length - trailLimit + 1);
+    ball.status.trail.push({ x: ball.x, y: ball.y });
     clampBallSpeed(ball);
     if (ball.status.telegraphTimer <= 0) {
       ball.x += ball.vx * dt;
@@ -493,5 +595,20 @@ export function stepSimulation(
   for (const ball of state.balls) {
     resolveWallCollision(ball, width, height, state);
     clampBallSpeed(ball);
+  }
+  updateTransientVisuals(state, dt);
+}
+
+function updateTransientVisuals(state, dt) {
+  for (let i = state.particles.length - 1; i >= 0; i -= 1) {
+    const p = state.particles[i];
+    p.life -= dt; p.vx *= 0.9; p.vy *= 0.9;
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    if (p.life <= 0) state.particles.splice(i, 1);
+  }
+  for (let i = state.floatingTexts.length - 1; i >= 0; i -= 1) {
+    const item = state.floatingTexts[i];
+    item.life -= dt; item.y -= 22 * dt;
+    if (item.life <= 0) state.floatingTexts.splice(i, 1);
   }
 }
