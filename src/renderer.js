@@ -770,20 +770,111 @@ function drawBall(context, ball, opponent, state) {
   drawTierPulse(context, ball, state);
 }
 
+function getVignetteGradients(context, width, height) {
+  const cached = VIGNETTE_CACHE.get(context);
+  if (cached && cached.width === width && cached.height === height) return cached;
+  if (typeof context.createRadialGradient !== "function") return null;
+
+  const centerX = width * 0.5;
+  const centerY = height * 0.5;
+  const radius = Math.hypot(centerX, centerY);
+  const makeGradient = (outerRadius) => {
+    const gradient = context.createRadialGradient(centerX, centerY, 0, centerX, centerY, outerRadius);
+    gradient.addColorStop(0, "rgba(7, 8, 10, 0)");
+    gradient.addColorStop(0.64, "rgba(7, 8, 10, 0)");
+    gradient.addColorStop(0.84, "rgba(7, 8, 10, 0.16)");
+    gradient.addColorStop(1, "rgba(7, 8, 10, 0.78)");
+    return gradient;
+  };
+  const result = {
+    width,
+    height,
+    base: makeGradient(radius),
+    pulse: makeGradient(Math.max(1, radius - 10))
+  };
+  VIGNETTE_CACHE.set(context, result);
+  return result;
+}
+
+function drawCombatBanner(context, state) {
+  if (!(state.bannerTimer > 0) || !state.bannerText) return;
+  const progress = 1 - state.bannerTimer / Math.max(0.001, state.bannerDuration || 1);
+  const envelope = Math.min(1, progress * 5, (1 - progress) * 3.5);
+  const alpha = Math.max(0, envelope);
+  const centerY = state.height * 0.5 + (1 - Math.min(1, progress * 4)) * 18;
+  const danger = state.bannerKind === "danger";
+  const fill = danger ? "#191716" : "#171A20";
+  const accent = danger ? "#8D6A50" : "#626C7B";
+  const text = danger ? "#E0C4A2" : "#E5E7EB";
+
+  context.globalAlpha = alpha * 0.2;
+  context.fillStyle = "#E5E7EB";
+  context.fillRect(0, centerY - 33, state.width, 66);
+  context.globalAlpha = alpha * 0.9;
+  context.fillStyle = fill;
+  context.fillRect(0, centerY - 25, state.width, 50);
+  context.fillStyle = accent;
+  context.fillRect(0, centerY - 25, state.width, 1);
+  context.fillRect(0, centerY + 24, state.width, 1);
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.font = "800 19px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+  context.fillStyle = text;
+  context.fillText(state.bannerText, state.width * 0.5, centerY);
+  context.globalAlpha = 1;
+}
+
+function drawArenaVignette(context, state) {
+  const gradients = getVignetteGradients(context, state.width, state.height);
+  if (!gradients) return;
+  context.globalAlpha = 0.76;
+  context.fillStyle = gradients.base;
+  context.fillRect(0, 0, state.width, state.height);
+  if (state.vignetteTimer > 0) {
+    const pulse = Math.max(0, state.vignetteTimer / 0.12) * (state.vignetteStrength || 0);
+    context.globalAlpha = pulse * 0.5;
+    context.fillStyle = gradients.pulse;
+    context.fillRect(0, 0, state.width, state.height);
+  }
+  context.globalAlpha = 1;
+}
+
 export function renderArena(context, state) {
-  // The arena is fixed at its initialized square resolution; no per-frame DPI work.
+  // The arena is fixed at its initialized square resolution; all expensive gradients are cached.
+  context.setTransform(1, 0, 0, 1, 0, 0);
   context.globalAlpha = 1;
   context.setLineDash([]);
   context.clearRect(0, 0, state.width, state.height);
   context.fillStyle = ARENA_COLOR;
   context.fillRect(0, 0, state.width, state.height);
   drawSuddenDeathBounds(context, state);
+  drawImpactDecals(context, state);
 
+  let offsetX = 0;
+  let offsetY = 0;
   if (state.shakeTimer > 0 && state.shakeStrength > 0) {
-    const phase = (0.18 - state.shakeTimer) * 92;
-    const offsetX = Math.sin(phase * 1.7) * state.shakeStrength;
-    const offsetY = Math.cos(phase * 2.1) * state.shakeStrength * 0.72;
+    const duration = Math.max(0.001, state.shakeDuration || 0.18);
+    const phase = (duration - state.shakeTimer) * 92;
+    const seed = state.shakePhase || 0;
+    offsetX = Math.sin(phase * 1.73 + seed) * state.shakeStrength +
+      Math.sin(phase * 2.91 + seed * 0.53) * state.shakeStrength * 0.28;
+    offsetY = Math.cos(phase * 2.17 + seed * 1.31) * state.shakeStrength * 0.72 +
+      Math.sin(phase * 3.63 + seed * 0.77) * state.shakeStrength * 0.2;
     context.translate(offsetX, offsetY);
+  }
+
+  const koProgress = state.winner
+    ? Math.max(0, Math.min(1, 1 - (state.koSlowRemaining || 0) / 0.85))
+    : 0;
+  const koZoom = state.winner ? 1 + 0.095 * Math.sin(koProgress * Math.PI) : 1;
+  const punchZoom = 1 + 0.025 * Math.max(0, (state.cameraPunchTimer || 0) / 0.12);
+  const zoom = Math.max(1, koZoom * punchZoom);
+  if (zoom > 1.001) {
+    const focusX = state.winner ? (state.koFocusX ?? state.width * 0.5) : state.width * 0.5;
+    const focusY = state.winner ? (state.koFocusY ?? state.height * 0.5) : state.height * 0.5;
+    context.translate(focusX, focusY);
+    context.scale(zoom, zoom);
+    context.translate(-focusX, -focusY);
   }
 
   drawTrails(context, state);
@@ -805,6 +896,8 @@ export function renderArena(context, state) {
   context.setTransform(1, 0, 0, 1, 0, 0);
   context.globalAlpha = 1;
   context.setLineDash([]);
+  drawCombatBanner(context, state);
+  drawArenaVignette(context, state);
 }
 
 export function createHudCache(elements) {
