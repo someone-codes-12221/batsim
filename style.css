@@ -11,7 +11,6 @@
   --arena: #14161B;
   --border: #262932;
   --muted: #777E8A;
-  --soft: #A3A9B3;
   --one: #B78470;
   --two: #7D91A7;
 }
@@ -42,15 +41,15 @@ button {
   min-height: 100svh;
   align-items: center;
   justify-content: center;
-  padding: 24px 16px;
+  padding: 20px 16px;
 }
 
 .game-column {
   display: flex;
-  width: min(100%, 540px, calc((100svh - 210px) * 0.5625));
+  width: min(100%, 540px, calc(100svh - 220px));
   min-width: 0;
   flex-direction: column;
-  gap: 15px;
+  gap: 14px;
 }
 
 .topbar {
@@ -127,9 +126,8 @@ h1 span {
 
 .matchup {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr);
-  align-items: end;
-  gap: 9px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 11px;
 }
 
 .fighter {
@@ -140,8 +138,8 @@ h1 span {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 5px;
-  margin-bottom: 8px;
+  gap: 8px;
+  margin-bottom: 6px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 9px;
   letter-spacing: 0.04em;
@@ -193,18 +191,10 @@ h1 span {
   background: var(--two);
 }
 
-.versus {
-  padding-bottom: 5px;
-  color: #606773;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 8px;
-  text-align: center;
-}
-
 .arena-frame {
   width: 100%;
   overflow: hidden;
-  aspect-ratio: 9 / 16;
+  aspect-ratio: 1 / 1;
   border: 1px solid var(--border);
   border-radius: 3px;
   background: var(--arena);
@@ -288,6 +278,16 @@ h1 span {
   .reset-button {
     padding: 0 9px;
     font-size: 10px;
+  }
+}
+
+@media (max-height: 620px) {
+  .app-shell {
+    align-items: flex-start;
+  }
+
+  .game-column {
+    width: min(100%, 400px);
   }
 }
 
