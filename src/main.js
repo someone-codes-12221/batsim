@@ -2,9 +2,9 @@ import {
   FIXED_STEP,
   createInitialState,
   stepSimulation
-} from "./physics.js?v=8";
-import { renderArena, renderHud } from "./renderer.js?v=7";
-import { ARCHETYPES, getArchetype } from "./abilities.js?v=3";
+} from "./physics.js?v=9";
+import { createHudCache, renderArena, renderHud } from "./renderer.js?v=8";
+import { ARCHETYPES, getArchetype } from "./abilities.js?v=4";
 
 const canvas = document.querySelector("#arena");
 const context = canvas?.getContext("2d");
@@ -56,6 +56,7 @@ let gameStarted = false;
 let selectorWasRunning = false;
 let accumulator = 0;
 let previousFrameTime = 0;
+let hudCache = null;
 elements.abilityBars = [];
 
 function buildAbilityBars() {
@@ -98,6 +99,8 @@ function buildAbilityBars() {
 
       elements.abilityBars.push({
         fighterIndex,
+        abilityIndex: elements.abilityBars.length % archetype.abilities.length,
+        definition: ability,
         abilityId: ability.id,
         container,
         fill,
@@ -106,6 +109,8 @@ function buildAbilityBars() {
       });
     });
   });
+
+  hudCache = createHudCache(elements);
 }
 
 function updateRosterPreview() {
@@ -187,8 +192,7 @@ function renderRoster() {
 
 function draw() {
   renderArena(context, state);
-  renderHud(state, elements);
-  if (!gameStarted) elements.roundStatus.textContent = "READY";
+  renderHud(state, hudCache, !gameStarted);
 }
 
 function startFight() {
