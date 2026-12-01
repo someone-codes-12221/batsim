@@ -46,6 +46,7 @@ export function createMatchRecorder({
   let animationFrame = 0;
   let lastFrameTime = 0;
   let shouldSave = true;
+  let matchNames = ["vanguard", "frost"];
   let hpTrail = [100, 100];
 
   function drawTrack(x, y, width, height, value, trail, color) {
@@ -61,12 +62,12 @@ export function createMatchRecorder({
     context.fillRect(x, y, width * safeValue / 100, height);
   }
 
-  function drawAbility(ball, archetype, abilityIndex, x, y, width) {
+  function drawAbility(ball, archetype, abilityIndex, x, y, width, scaleTier) {
     const definition = archetype.abilities[abilityIndex];
     const abilityState = ball.abilities[abilityIndex];
     if (!definition || !abilityState) return;
 
-    const stat = getAbilityHudStat(ball.archetypeId, definition.id, getState().scaleTier);
+    const stat = getAbilityHudStat(ball.archetypeId, definition.id, scaleTier);
     const label = (definition.shortName || definition.name).toUpperCase();
     const detail = stat ? label + "  ·  " + stat : label;
     const remaining = Math.max(0, abilityState.cooldownRemaining || 0);
@@ -123,8 +124,8 @@ export function createMatchRecorder({
 
     const abilityX = x + 12;
     const abilityWidth = width - 24;
-    drawAbility(ball, archetype, 0, abilityX, y + 61, abilityWidth);
-    drawAbility(ball, archetype, 1, abilityX, y + 94, abilityWidth);
+    drawAbility(ball, archetype, 0, abilityX, y + 61, abilityWidth, state.scaleTier);
+    drawAbility(ball, archetype, 1, abilityX, y + 94, abilityWidth, state.scaleTier);
   }
 
   function drawFrame(timestamp = performance.now()) {
@@ -220,6 +221,11 @@ export function createMatchRecorder({
   }
 
   function cleanup() {
+    isRecording = false;
+    if (animationFrame) {
+      window.cancelAnimationFrame(animationFrame);
+      animationFrame = 0;
+    }
     if (canvasStream) {
       canvasStream.getTracks().forEach((track) => track.stop());
     }
@@ -238,9 +244,8 @@ export function createMatchRecorder({
   }
 
   function saveRecording(blob) {
-    const state = getState();
-    const first = safeSlug(state.balls[0]?.name);
-    const second = safeSlug(state.balls[1]?.name);
+    const first = safeSlug(matchNames[0]);
+    const second = safeSlug(matchNames[1]);
     const extension = blob.type.includes("mp4") ? "mp4" : "webm";
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -305,6 +310,8 @@ export function createMatchRecorder({
       mediaRecorder = new Recorder(combinedStream, options);
       chunks = [];
       shouldSave = true;
+      const initialState = getState();
+      matchNames = [initialState.balls[0]?.name || "fighter", initialState.balls[1]?.name || "fighter"];
       hpTrail = [100, 100];
       lastFrameTime = 0;
       const activeRecorder = mediaRecorder;
@@ -362,9 +369,15 @@ export function createMatchRecorder({
     return true;
   }
 
+  function updateMatchNames(firstName, secondName) {
+    if (!isRecording) return;
+    matchNames = [firstName || "fighter", secondName || "fighter"];
+  }
+
   return {
     start,
     stop,
+    updateMatchNames,
     get isRecording() {
       return isRecording;
     }
