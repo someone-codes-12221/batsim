@@ -687,7 +687,6 @@ function castIronclad({ ball, state }) {
     ball.radius = ball.baseRadius + ball.status.radiusBonus;
   }
   ball.status.contactDamageBonus = Math.min(6, ball.status.contactDamageBonus + 1);
-  upgradeAbilityStats(state, ball, [{ key: "ironcladShieldHp", amount: 3, cap: 30 }], "+3 SHIELD HP");
   const previousShieldHp = ball.status.shieldTimer > 0 ? ball.status.shieldHp : 0;
   ball.status.shieldHp = ball.abilityStats.ironcladShieldHp;
   ball.status.shieldTimer = TITAN_SHIELD_DURATION;
@@ -696,6 +695,7 @@ function castIronclad({ ball, state }) {
     queueHpEvent(state, ball, shieldGain, "shieldGain");
     queueShieldText(state, ball, shieldGain, "+");
   }
+  upgradeAbilityStats(state, ball, [{ key: "ironcladShieldHp", amount: 3, cap: 30 }], "+3 SHIELD HP");
 }
 
 const noUpdate = () => {};
