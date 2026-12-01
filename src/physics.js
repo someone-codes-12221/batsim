@@ -278,7 +278,7 @@ export function createInitialState(
     koShards: [],
     tierPulseTimer: 0,
     tierPulseTier: 0,
-    audioEvents: [{ type: "faceoff-start", id: 0 }],
+    audioEvents: [],
     introTimer: 0.5,
     hitStopTimer: 0,
     shakeTimer: 0,
