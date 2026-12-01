@@ -71,14 +71,14 @@ function queueHpEvent(state, target, amount, type) {
   state.hpEvents.push({ targetId: target.id, amount, type });
 }
 
-function queueAbsorbText(state, target, amount) {
+function queueShieldText(state, target, amount, sign = "-") {
   if (!(amount > 0) || !Array.isArray(state.floatingTexts)) return;
   if (state.floatingTexts.length >= 25) state.floatingTexts.splice(0, 1);
   const size = amount >= 10 ? 22 : 18;
   state.floatingTexts.push({
     x: target.x,
-    y: target.y - target.radius - 8,
-    text: "-" + Math.ceil(amount),
+    y: target.y - target.radius - (sign === "+" ? 8 : 24),
+    text: sign + Math.ceil(amount),
     color: "#C9974A",
     size,
     life: 0.72,
@@ -98,7 +98,7 @@ export function applyDamage(state, attacker, target, rawDamage, damageType = "ab
     remainingDamage -= absorbed;
     if (absorbed > 0) {
       queueHpEvent(state, target, absorbed, "shield");
-      queueAbsorbText(state, target, absorbed);
+      queueShieldText(state, target, absorbed);
     }
   }
 
@@ -418,8 +418,14 @@ function castIronclad({ ball, state }) {
     ball.radius = ball.baseRadius + ball.status.radiusBonus;
   }
   ball.status.contactDamageBonus = Math.min(6, ball.status.contactDamageBonus + 1);
+  const previousShieldHp = ball.status.shieldTimer > 0 ? ball.status.shieldHp : 0;
   ball.status.shieldHp = 12 + 4 * (state.scaleTier || 0);
   ball.status.shieldTimer = TITAN_SHIELD_DURATION;
+  const shieldGain = Math.max(0, ball.status.shieldHp - previousShieldHp);
+  if (shieldGain > 0) {
+    queueHpEvent(state, ball, shieldGain, "shield");
+    queueShieldText(state, ball, shieldGain, "+");
+  }
 }
 
 const noUpdate = () => {};
