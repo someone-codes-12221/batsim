@@ -173,15 +173,20 @@ function drawImpactParticles(context, state) {
 }
 
 function drawFloatingText(context, state) {
-  context.font = "600 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
   context.textAlign = "center";
   context.textBaseline = "middle";
+  context.lineJoin = "round";
   for (const item of state.floatingTexts) {
     context.globalAlpha = Math.max(0, item.life / item.maxLife);
+    context.font = "700 " + (item.size || 18) + "px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    context.lineWidth = 3;
+    context.strokeStyle = "#0D0E11";
+    context.strokeText(item.text, item.x, item.y);
     context.fillStyle = item.color;
     context.fillText(item.text, item.x, item.y);
   }
   context.globalAlpha = 1;
+  context.lineWidth = 1;
 }
 
 function drawBall(context, ball) {
@@ -250,7 +255,9 @@ export function createHudCache(elements) {
       swatch: elements.swatchOne,
       hpText: elements.hpOne,
       healthFill: elements.barOne,
+      healthTrail: elements.barOneTrail,
       healthTrack: elements.barOneTrack,
+      delta: elements.hpDeltaOne,
       panel: elements.fighterOnePanel
     },
     {
@@ -258,7 +265,9 @@ export function createHudCache(elements) {
       swatch: elements.swatchTwo,
       hpText: elements.hpTwo,
       healthFill: elements.barTwo,
+      healthTrail: elements.barTwoTrail,
       healthTrack: elements.barTwoTrack,
+      delta: elements.hpDeltaTwo,
       panel: elements.fighterTwoPanel
     }
   ];
@@ -269,7 +278,8 @@ export function createHudCache(elements) {
       lastName: null,
       lastColor: null,
       lastHp: null,
-      lastPercent: null
+      lastPercent: null,
+      nextDeltaPulse: false
     })),
     abilityBars: elements.abilityBars.map((bar) => ({
       ...bar,
@@ -312,9 +322,31 @@ export function renderHud(state, cache, ready = false) {
       ui.lastHp = hp;
     }
     if (ui.lastPercent !== percent) {
+      ui.healthTrail.style.width = percent + "%";
       ui.healthFill.style.width = percent + "%";
       ui.lastPercent = percent;
     }
+  }
+
+  if (Array.isArray(state.hpEvents)) {
+    for (const event of state.hpEvents) {
+      const fighterIndex = event.targetId === one.id ? 0
+        : event.targetId === two.id ? 1 : -1;
+      if (fighterIndex < 0) continue;
+      const ui = cache.fighters[fighterIndex];
+      const isHeal = event.type === "heal";
+      const color = isHeal ? "#7FA68A"
+        : event.type === "shield" ? "#C9974A"
+          : event.type === "ability" ? "#D96B6B" : "#E5E7EB";
+      ui.delta.textContent = (isHeal ? "+" : "-") + Math.ceil(event.amount);
+      ui.delta.style.color = color;
+      // Alternate CSS animation names to restart the 600ms fade without forced reflow.
+      const pulseClass = ui.nextDeltaPulse ? "is-pulse-a" : "is-pulse-b";
+      ui.delta.classList.remove("is-pulse-a", "is-pulse-b");
+      ui.delta.classList.add(pulseClass);
+      ui.nextDeltaPulse = !ui.nextDeltaPulse;
+    }
+    state.hpEvents.length = 0;
   }
 
   for (const bar of cache.abilityBars) {
