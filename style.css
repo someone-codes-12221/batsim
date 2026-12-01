@@ -132,6 +132,11 @@ h1 span {
 
 .fighter {
   min-width: 0;
+  --fighter-accent: var(--one);
+}
+
+.fighter-two {
+  --fighter-accent: var(--two);
 }
 
 .fighter-heading {
@@ -159,11 +164,7 @@ h1 span {
   height: 7px;
   flex: 0 0 auto;
   border-radius: 50%;
-  background: var(--one);
-}
-
-.fighter-two .fighter-swatch {
-  background: var(--two);
+  background: var(--fighter-accent, var(--one));
 }
 
 .fighter-hp {
@@ -183,12 +184,8 @@ h1 span {
   width: 100%;
   height: 100%;
   border-radius: inherit;
-  background: var(--one);
+  background: var(--fighter-accent, var(--one));
   transition: width 100ms linear;
-}
-
-.fighter-two .health-fill {
-  background: var(--two);
 }
 
 .ability-cooldowns {
@@ -207,12 +204,8 @@ h1 span {
   transition: border-color 160ms ease, background-color 160ms ease;
 }
 
-.fighter-one .ability-cooldown {
-  --ability-accent: var(--one);
-}
-
-.fighter-two .ability-cooldown {
-  --ability-accent: var(--two);
+.ability-cooldown {
+  --ability-accent: var(--fighter-accent, var(--one));
 }
 
 .ability-cooldown.is-firing {
@@ -284,6 +277,38 @@ h1 span {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+.control-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fighters-button {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  padding: 0 12px;
+  border: 1px solid #303540;
+  border-radius: 6px;
+  background: transparent;
+  color: #AEB5C0;
+  cursor: pointer;
+  font-size: 11px;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.fighters-button:hover {
+  border-color: #454C59;
+  background: #171A20;
+  color: #E2E5EA;
+}
+
+.fighters-button:focus-visible,
+.selector-panel button:focus-visible {
+  outline: 2px solid #8C96A5;
+  outline-offset: 3px;
 }
 
 .reset-button {
@@ -381,5 +406,319 @@ h1 span {
   *::after {
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+
+/* Pre-fight roster selector */
+.selector-backdrop {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow-y: auto;
+  padding: 18px;
+  background: rgba(5, 6, 9, 0.82);
+  backdrop-filter: blur(8px);
+}
+
+.selector-backdrop[hidden] {
+  display: none;
+}
+
+.selector-panel {
+  width: min(100%, 560px);
+  max-height: min(92svh, 780px);
+  overflow-y: auto;
+  padding: 20px;
+  border: 1px solid #303540;
+  border-radius: 10px;
+  background: #111319;
+  box-shadow: 0 22px 70px rgba(0, 0, 0, 0.42);
+}
+
+.selector-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 17px;
+}
+
+.selector-header h2 {
+  margin: 5px 0 0;
+  color: #E5E7EB;
+  font-size: clamp(19px, 4vw, 24px);
+  letter-spacing: -0.035em;
+}
+
+.selector-subtitle {
+  max-width: 340px;
+  margin: 6px 0 0;
+  color: #858D99;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.selector-count {
+  flex: 0 0 auto;
+  padding: 5px 7px;
+  border: 1px solid #303540;
+  border-radius: 4px;
+  color: #858D99;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 8px;
+  letter-spacing: 0.08em;
+}
+
+.selector-slots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  padding: 4px;
+  border: 1px solid #272C35;
+  border-radius: 6px;
+  background: #0C0E12;
+}
+
+.selector-slot {
+  min-height: 32px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: #7D8592;
+  cursor: pointer;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+}
+
+.selector-slot.is-active {
+  border-color: #3A414D;
+  background: #1A1E26;
+  color: #E0E3E9;
+}
+
+.selector-instruction {
+  margin: 13px 0 8px;
+  color: #AEB5C0;
+  font-size: 10px;
+}
+
+.roster-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.roster-card {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #292E38;
+  border-radius: 6px;
+  background: #15181F;
+  color: #D6DAE1;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.roster-card:hover {
+  border-color: #505968;
+  background: #1A1E26;
+}
+
+.roster-card.is-selected {
+  border-color: var(--roster-accent);
+  background: color-mix(in srgb, var(--roster-accent) 11%, #15181F);
+}
+
+.roster-card-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 7px;
+}
+
+.roster-card .fighter-swatch {
+  width: 9px;
+  height: 9px;
+  background: var(--roster-accent);
+}
+
+.roster-card-name {
+  overflow: hidden;
+  color: #E1E4E9;
+  font-size: 11px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.roster-card-abilities {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-left: 16px;
+  color: #89919E;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 8px;
+  letter-spacing: 0.025em;
+  line-height: 1.35;
+}
+
+.roster-card-assignments {
+  display: flex;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.roster-card-assignments span {
+  padding: 2px 4px;
+  border: 1px solid #353B46;
+  border-radius: 3px;
+  color: #8D96A4;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 7px;
+}
+
+.selector-matchup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  margin-top: 13px;
+  padding: 10px;
+  border: 1px solid #282D37;
+  border-radius: 6px;
+  background: #0D1015;
+}
+
+.selector-pick {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.selector-pick-label {
+  color: #747D8A;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 7px;
+  letter-spacing: 0.1em;
+}
+
+.selector-pick-name {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  color: #DCE0E6;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.selector-pick-name .fighter-swatch {
+  width: 9px;
+  height: 9px;
+}
+
+.selector-versus {
+  color: #68717E;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 8px;
+}
+
+.selector-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 15px;
+}
+
+.selector-cancel,
+.selector-start {
+  min-height: 36px;
+  padding: 0 13px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.selector-cancel {
+  border: 1px solid #343A45;
+  background: transparent;
+  color: #AAB1BC;
+}
+
+.selector-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid #596273;
+  background: #252B35;
+  color: #F0F2F5;
+  font-weight: 650;
+}
+
+.selector-start:hover {
+  border-color: #768195;
+  background: #303846;
+}
+
+.selector-start span {
+  color: #AEB7C5;
+  font-size: 16px;
+}
+
+@media (max-width: 420px) {
+  .selector-backdrop {
+    padding: 10px;
+  }
+
+  .selector-panel {
+    padding: 14px;
+  }
+
+  .selector-header {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .selector-count {
+    align-self: flex-start;
+  }
+
+  .roster-grid {
+    gap: 6px;
+  }
+
+  .roster-card {
+    padding: 8px;
+  }
+
+  .selector-subtitle {
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 340px) {
+  .controls {
+    gap: 6px;
+  }
+
+  .control-actions {
+    gap: 5px;
+  }
+
+  .fighters-button {
+    padding: 0 9px;
+    font-size: 10px;
+  }
+
+  .simulation-note {
+    white-space: normal;
   }
 }
