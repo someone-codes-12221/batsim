@@ -89,7 +89,9 @@ function queueShieldText(state, target, amount, sign = "-") {
 export function applyDamage(state, attacker, target, rawDamage, damageType = "ability") {
   if (state.winner || target.hp <= 0 || rawDamage <= 0) return 0;
 
-  let remainingDamage = rawDamage;
+  // The match-level multiplier affects all damage paths, including abilities that
+  // apply damage directly instead of going through the physics contact helper.
+  let remainingDamage = rawDamage * (state.damageMultiplier || 1);
 
   // Titan's absorb shield is consumed before damage reaches health.
   if (target.status.shieldTimer > 0 && target.status.shieldHp > 0) {
@@ -109,7 +111,10 @@ export function applyDamage(state, attacker, target, rawDamage, damageType = "ab
 
   const appliedDamage = Math.min(target.hp, remainingDamage);
   target.hp = Math.max(0, Number((target.hp - appliedDamage).toFixed(2)));
-  if (appliedDamage > 0) queueHpEvent(state, target, appliedDamage, damageType);
+  if (appliedDamage > 0) {
+    if (attacker?.stats) attacker.stats.damageDealt += appliedDamage;
+    queueHpEvent(state, target, appliedDamage, damageType);
+  }
   return appliedDamage;
 }
 
