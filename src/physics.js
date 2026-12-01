@@ -211,6 +211,10 @@ function makeBall(id, x, y, archetypeId) {
       radiusBonus: 0,
       contactDamageBonus: 0,
       tether: null,
+      blinkFadeTimer: 0,
+      phantomLungeTimer: 0,
+      phaseTimer: 0,
+      gravityWellTimer: 0,
       hitFlashTimer: 0,
       trail: []
     }
@@ -264,6 +268,8 @@ export function createInitialState(
     ],
     projectiles: [],
     clones: [],
+    staticNodes: [],
+    gravityWells: [],
     effects: [],
     particles: [],
     floatingTexts: [],
@@ -544,7 +550,7 @@ function updateProjectiles(state, dt, width, height) {
     const dy = target.y - projectile.y;
     const hitRadius = target.radius + projectile.radius;
     if (dx * dx + dy * dy <= hitRadius * hitRadius) {
-      dealDamage(state, owner, target, projectile.damage, false, "ability");
+      dealDamage(state, owner, target, projectile.damage, false, "projectile");
       if (projectile.type === "siphon") {
         healWithFeedback(state, owner, projectile.heal);
       } else if (projectile.slowDuration) {
@@ -578,6 +584,54 @@ function explodePrimedClone(state, owner, target, clone, dx, dy) {
   emitAudio(state, "detonate");
   if (dx * dx + dy * dy <= hitRadius * hitRadius) dealDamage(state, owner, target, 8, true, "ability");
   updateCombatWinner(state);
+}
+
+function updateStaticNodes(state, dt) {
+  const [first, second] = state.balls;
+  for (let index = state.staticNodes.length - 1; index >= 0; index -= 1) {
+    const node = state.staticNodes[index];
+    node.lifeRemaining = Math.max(0, node.lifeRemaining - dt);
+    if (node.lifeRemaining <= 0) { state.staticNodes.splice(index, 1); continue; }
+    const owner = node.ownerId === first.id ? first : node.ownerId === second.id ? second : null;
+    const target = owner === first ? second : owner === second ? first : null;
+    if (!owner || !target) { state.staticNodes.splice(index, 1); continue; }
+    const dx = target.x - node.x, dy = target.y - node.y;
+    const reach = target.radius + node.radius + 2;
+    if (dx * dx + dy * dy <= reach * reach) {
+      dealDamage(state, owner, target, node.damage, false, "ability");
+      spawnImpactParticles(state, node.x, node.y, "#C4A455", 6, 0.7);
+      emitAudio(state, "arc-zap");
+      state.staticNodes.splice(index, 1);
+      updateCombatWinner(state);
+    }
+  }
+}
+
+function updateGravityWells(state, dt) {
+  const [first, second] = state.balls;
+  for (let index = state.gravityWells.length - 1; index >= 0; index -= 1) {
+    const well = state.gravityWells[index];
+    well.remaining = Math.max(0, well.remaining - dt);
+    if (well.remaining <= 0) { state.gravityWells.splice(index, 1); continue; }
+    const owner = well.ownerId === first.id ? first : well.ownerId === second.id ? second : null;
+    const target = owner === first ? second : owner === second ? first : null;
+    if (!owner || !target) { state.gravityWells.splice(index, 1); continue; }
+    const dx = well.x - target.x, dy = well.y - target.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance < well.radius + target.radius && distance > 0.001) {
+      const strength = 92 * (1 - Math.min(1, distance / (well.radius + target.radius)));
+      target.vx += dx / distance * strength * dt;
+      target.vy += dy / distance * strength * dt;
+    }
+    well.tickTimer -= dt;
+    while (well.tickTimer <= 1e-9 && !state.winner) {
+      if (distance <= well.radius + target.radius) {
+        dealDamage(state, owner, target, well.damage, false, "ability");
+        updateCombatWinner(state);
+      }
+      well.tickTimer += 0.5;
+    }
+  }
 }
 
 function updateClones(state, dt, width, height) {
@@ -799,9 +853,12 @@ export function stepSimulation(
         const id = ball.abilities[i].id;
         if (ball.stats) ball.stats.abilitiesCast += 1;
         triggerCastPop(ball, id);
-        const sound = id === "dash" || id === "shockwave" ? "whoosh"
-          : id === "nova" || id === "shard" ? "crystal"
-            : id === "mitosis" || id === "detonate" ? "pop" : "pulse";
+        const sound = ball.archetypeId === "volt" ? "arc-zap"
+          : ball.archetypeId === "phantom" ? "phantom-whoosh"
+            : ball.archetypeId === "vortex" ? "vortex-hum"
+              : id === "dash" || id === "shockwave" ? "whoosh"
+                : id === "nova" || id === "shard" ? "crystal"
+                  : id === "mitosis" || id === "detonate" ? "pop" : "pulse";
         emitAudio(state, sound);
         spawnImpactParticles(state, ball.x, ball.y, ball.color, 6, 0.65);
       }
@@ -813,6 +870,12 @@ export function stepSimulation(
   }
 
   updateProjectiles(state, dt, width, height);
+  if (state.winner) {
+    updateKnockoutSequence(state, dt, realDt);
+    return;
+  }
+  updateStaticNodes(state, dt);
+  updateGravityWells(state, dt);
   if (state.winner) {
     updateKnockoutSequence(state, dt, realDt);
     return;
@@ -831,7 +894,7 @@ export function stepSimulation(
     if (ball.status.trail.length >= trailLimit) ball.status.trail.splice(0, ball.status.trail.length - trailLimit + 1);
     ball.status.trail.push({ x: ball.x, y: ball.y });
     clampBallSpeed(ball);
-    if (ball.status.telegraphTimer <= 0) {
+    if (ball.status.telegraphTimer <= 0 && ball.status.blinkFadeTimer <= 0) {
       ball.x += ball.vx * dt;
       ball.y += ball.vy * dt;
     }
@@ -851,6 +914,7 @@ export function stepSimulation(
     clampEntityToArena(ball, state.arenaBounds);
   }
   for (const clone of state.clones) clampEntityToArena(clone, state.arenaBounds);
+  for (const node of state.staticNodes) clampEntityToArena(node, state.arenaBounds);
   updateTransientVisuals(state, dt);
 }
 
