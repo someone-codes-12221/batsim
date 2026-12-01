@@ -423,7 +423,7 @@ function castIronclad({ ball, state }) {
   ball.status.shieldTimer = TITAN_SHIELD_DURATION;
   const shieldGain = Math.max(0, ball.status.shieldHp - previousShieldHp);
   if (shieldGain > 0) {
-    queueHpEvent(state, ball, shieldGain, "shield");
+    queueHpEvent(state, ball, shieldGain, "shieldGain");
     queueShieldText(state, ball, shieldGain, "+");
   }
 }
