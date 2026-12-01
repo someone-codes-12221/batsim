@@ -9,7 +9,7 @@ const CONTACT_DAMAGE = 5;
 const DAMAGE_COOLDOWN = 0.25;
 const BALL_RADIUS = 34;
 
-function makeBall(id, x, y, color, outline, width, height) {
+function makeBall(id, x, y, color, outline) {
   const angle = Math.random() * Math.PI * 2;
 
   return {
@@ -29,8 +29,8 @@ function makeBall(id, x, y, color, outline, width, height) {
 export function createInitialState(width = ARENA_WIDTH, height = ARENA_HEIGHT) {
   return {
     balls: [
-      makeBall(1, width * 0.28, height * 0.28, "#B78470", "#D0A08D", width, height),
-      makeBall(2, width * 0.72, height * 0.72, "#7D91A7", "#A6B5C6", width, height)
+      makeBall(1, width * 0.28, height * 0.28, "#B78470", "#D0A08D"),
+      makeBall(2, width * 0.72, height * 0.72, "#7D91A7", "#A6B5C6")
     ],
     damageCooldown: 0,
     elapsed: 0,
