@@ -2,8 +2,8 @@ import {
   FIXED_STEP,
   createInitialState,
   stepSimulation
-} from "./physics.js";
-import { renderArena, renderHud } from "./renderer.js";
+} from "./physics.js?v=4";
+import { renderArena, renderHud } from "./renderer.js?v=4";
 
 const canvas = document.querySelector("#arena");
 const context = canvas?.getContext("2d");
