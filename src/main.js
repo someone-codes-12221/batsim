@@ -2,10 +2,10 @@ import {
   FIXED_STEP,
   createInitialState,
   stepSimulation
-} from "./physics.js?v=11";
-import { createHudCache, renderArena, renderHud } from "./renderer.js?v=10";
-import { ARCHETYPES, getAbilityHudStat, getArchetype } from "./abilities.js?v=5";
-import { createAudioController } from "./audio.js?v=1";
+} from "./physics.js?v=12";
+import { createHudCache, renderArena, renderHud } from "./renderer.js?v=11";
+import { ARCHETYPES, getAbilityHudStat, getArchetype } from "./abilities.js?v=6";
+import { createAudioController } from "./audio.js?v=2";
 
 const canvas = document.querySelector("#arena");
 const context = canvas?.getContext("2d");
@@ -16,8 +16,12 @@ const elements = {
   hpTwo: document.querySelector("#hpTwo"),
   barOne: document.querySelector("#barOne"),
   barTwo: document.querySelector("#barTwo"),
+  barOneTrail: document.querySelector("#barOneTrail"),
+  barTwoTrail: document.querySelector("#barTwoTrail"),
   barOneTrack: document.querySelector("#barOneTrack"),
   barTwoTrack: document.querySelector("#barTwoTrack"),
+  hpDeltaOne: document.querySelector("#hpDeltaOne"),
+  hpDeltaTwo: document.querySelector("#hpDeltaTwo"),
   nameOne: document.querySelector("#nameOne"),
   nameTwo: document.querySelector("#nameTwo"),
   swatchOne: document.querySelector("#swatchOne"),
@@ -224,6 +228,11 @@ function draw() {
 }
 
 function startFight() {
+  audio.unlock();
+  for (const delta of [elements.hpDeltaOne, elements.hpDeltaTwo]) {
+    delta.textContent = "";
+    delta.classList.remove("is-pulse-a", "is-pulse-b");
+  }
   state = createInitialState(
     canvas.width,
     canvas.height,
@@ -270,6 +279,7 @@ function cancelSelector() {
 }
 
 function resetSimulation() {
+  audio.unlock();
   if (!gameStarted) {
     openSelector();
     return;
@@ -297,7 +307,13 @@ elements.muteButton.addEventListener("click", () => {
   elements.muteButton.textContent = muted ? "Unmute" : "Mute";
   elements.muteButton.setAttribute("aria-pressed", String(muted));
 });
-document.addEventListener("pointerdown", audio.unlock, { once: true });
+function unlockAudioOnFirstInput() {
+  audio.unlock();
+  window.removeEventListener("pointerdown", unlockAudioOnFirstInput);
+  window.removeEventListener("keydown", unlockAudioOnFirstInput);
+}
+window.addEventListener("pointerdown", unlockAudioOnFirstInput, { passive: true });
+window.addEventListener("keydown", unlockAudioOnFirstInput);
 
 elements.selector.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && selectorWasRunning) {
