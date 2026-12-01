@@ -226,12 +226,12 @@ function getSpawnPositions(width, height, radiusOne, radiusTwo) {
   const usableWidth = Math.max(0, width - radiusOne - radiusTwo);
   const usableHeight = Math.max(0, height - radiusOne - radiusTwo);
   const first = {
-    x: radiusOne + usableWidth * 0.28,
-    y: radiusOne + usableHeight * 0.28
+    x: radiusOne + usableWidth * 0.22,
+    y: height * 0.5
   };
   const second = {
-    x: radiusOne + usableWidth * 0.72,
-    y: radiusOne + usableHeight * 0.72
+    x: radiusOne + usableWidth * 0.78,
+    y: height * 0.5
   };
   const minDistance = radiusOne + radiusTwo + 14;
 
