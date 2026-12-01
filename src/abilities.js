@@ -424,7 +424,7 @@ export const ARCHETYPES = Object.freeze({
   }),
   leech: Object.freeze({
     id: "leech", name: "Leech", color: "#8E5B7C", outline: "#B487A0",
-    maxHp: 100, radius: 40.8, baseSpeed: 270,
+    maxHp: 100, radius: 40.8, baseSpeed: 275,
     abilities: Object.freeze([
       Object.freeze({
         id: "siphon", name: "Siphon Orb", shortName: "SIPHON", cooldown: 3.2,
@@ -441,7 +441,7 @@ export const ARCHETYPES = Object.freeze({
   }),
   splitter: Object.freeze({
     id: "splitter", name: "Splitter", color: "#C9974A", outline: "#E0B977",
-    maxHp: 100, radius: 40.8, baseSpeed: 280,
+    maxHp: 100, radius: 40.8, baseSpeed: 275,
     abilities: Object.freeze([
       Object.freeze({
         id: "mitosis", name: "Mitosis", shortName: "MITOSIS", cooldown: 4.5,
@@ -457,7 +457,7 @@ export const ARCHETYPES = Object.freeze({
   }),
   titan: Object.freeze({
     id: "titan", name: "Titan", color: "#9EA4AE", outline: "#C3C8CF",
-    maxHp: 120, radius: 48, baseSpeed: 230,
+    maxHp: 100, radius: 40.8, baseSpeed: 275,
     abilities: Object.freeze([
       Object.freeze({
         id: "shockwave", name: "Shockwave", shortName: "SHOCK", cooldown: 4.2,
