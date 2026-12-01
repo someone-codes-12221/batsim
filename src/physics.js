@@ -11,9 +11,10 @@ import {
   createAbilityStats,
   upgradeAbilityStats,
   updateAbilities,
+  updateFighterEntities,
   updateCombatWinner,
   healBall
-} from "./abilities.js?v=11";
+} from "./abilities.js?v=12";
 
 export const ARENA_WIDTH = 540;
 export const ARENA_HEIGHT = 540;
@@ -228,9 +229,9 @@ function queueHpDelta(state, ball, amount, type) {
   if (state.hpEvents.length >= 24) state.hpEvents.splice(0, 1);
   state.hpEvents.push({ targetId: ball.id, amount, type });
 }
-function emitAudio(state, type) {
+function emitAudio(state, type, detail = {}) {
   if (state.audioEvents.length >= 24) state.audioEvents.splice(0, 1);
-  state.audioEvents.push({ type, id: state.nextAudioEventId++ });
+  state.audioEvents.push({ type, id: state.nextAudioEventId++, ...detail });
 }
 
 function beginKnockout(state, defeated) {
@@ -334,6 +335,7 @@ function makeBall(id, x, y, archetypeId) {
     hp: archetype.maxHp,
     maxHp: archetype.maxHp,
     baseSpeed: archetype.baseSpeed,
+    baseMovementSpeed: archetype.baseSpeed,
     color: archetype.color,
     outline: archetype.outline,
     scaleX: 1,
@@ -358,6 +360,14 @@ function makeBall(id, x, y, archetypeId) {
       shieldTimer: 0,
       speedBoostTimer: 0,
       speedBoostMultiplier: 1,
+      surgeTimer: 0,
+      surgeMultiplier: 1,
+      furyContactBoostTimer: 0,
+      furyContactDamageBonus: 0,
+      emberTrailElapsed: 0,
+      emberTrailTargetCount: 0,
+      emberTrailDropped: 0,
+      bleedStacks: [],
       knockbackTimer: 0,
       knockbackSpeed: 0,
       telegraphTimer: 0,
@@ -422,6 +432,8 @@ export function createInitialState(
       makeBall(2, spawnTwo.x, spawnTwo.y, archetypeTwo.id)
     ],
     projectiles: [],
+    emberPatches: [],
+    nextEmberId: 1,
     clones: [],
     staticNodes: [],
     gravityWells: [],
@@ -474,11 +486,13 @@ function clampBallSpeed(ball) {
   const speed = Math.hypot(ball.vx, ball.vy);
   const dashActive = ball.status.dashTimer > 0;
   const boosted = ball.status.speedBoostTimer > 0;
+  const surging = (ball.status.surgeTimer || 0) > 0;
   const requestedSpeed =
     ball.baseSpeed *
     ball.status.speedMultiplier *
     (dashActive ? DASH_SPEED_MULTIPLIER : 1) *
-    (boosted ? ball.status.speedBoostMultiplier : 1);
+    (boosted ? ball.status.speedBoostMultiplier : 1) *
+    (surging ? (ball.status.surgeMultiplier || 1) : 1);
 
   const minimumSpeed = ball.status.speedMultiplier < 1
     ? requestedSpeed
@@ -490,7 +504,7 @@ function clampBallSpeed(ball) {
         Math.min(
           dashActive
             ? ball.baseSpeed * DASH_SPEED_MULTIPLIER
-            : boosted
+            : boosted || surging || ball.archetypeId === "fury"
               ? Math.max(MAX_SPEED, requestedSpeed)
               : MAX_SPEED,
           requestedSpeed
@@ -706,16 +720,49 @@ function updateProjectiles(state, dt, width, height) {
     projectile.x += projectile.vx * dt;
     projectile.y += projectile.vy * dt;
 
-    const outsideWall =
-      projectile.x - projectile.radius < bounds.left ||
-      projectile.x + projectile.radius > bounds.right ||
-      projectile.y - projectile.radius < bounds.top ||
-      projectile.y + projectile.radius > bounds.bottom;
-
-    // Projectiles disappear on wall contact, so a gently homing orb can miss.
-    if (outsideWall) {
-      state.projectiles.splice(index, 1);
-      continue;
+    if (projectile.type === "ricochet") {
+      let bounced = false;
+      if (projectile.x - projectile.radius < bounds.left) {
+        projectile.x = bounds.left + projectile.radius;
+        projectile.vx = Math.abs(projectile.vx);
+        bounced = true;
+      } else if (projectile.x + projectile.radius > bounds.right) {
+        projectile.x = bounds.right - projectile.radius;
+        projectile.vx = -Math.abs(projectile.vx);
+        bounced = true;
+      }
+      if (projectile.y - projectile.radius < bounds.top) {
+        projectile.y = bounds.top + projectile.radius;
+        projectile.vy = Math.abs(projectile.vy);
+        bounced = true;
+      } else if (projectile.y + projectile.radius > bounds.bottom) {
+        projectile.y = bounds.bottom - projectile.radius;
+        projectile.vy = -Math.abs(projectile.vy);
+        bounced = true;
+      }
+      if (bounced) {
+        projectile.bounces += 1;
+        if (Array.isArray(projectile.trail)) {
+          projectile.trail.push({ x: projectile.x, y: projectile.y });
+          if (projectile.trail.length > 8) projectile.trail.splice(0, projectile.trail.length - 8);
+        }
+        if (projectile.bounces > projectile.maxBounces) {
+          state.projectiles.splice(index, 1);
+          continue;
+        }
+        projectile.damage = projectile.baseDamage + 3 * projectile.bounces;
+        emitAudio(state, "vector-bounce", { bounces: projectile.bounces });
+      }
+    } else {
+      const outsideWall =
+        projectile.x - projectile.radius < bounds.left ||
+        projectile.x + projectile.radius > bounds.right ||
+        projectile.y - projectile.radius < bounds.top ||
+        projectile.y + projectile.radius > bounds.bottom;
+      if (outsideWall) {
+        state.projectiles.splice(index, 1);
+        continue;
+      }
     }
 
     const dx = target.x - projectile.x;
@@ -733,7 +780,18 @@ function updateProjectiles(state, dt, width, height) {
       }
 
       dealDamage(state, owner, target, projectile.damage, false, "projectile");
-      if (projectile.type === "siphon") {
+      if (projectile.type === "ricochet") {
+        upgradeAbilityStats(state, owner, [
+          { key: "ricochetBounces", amount: 1, cap: 7 },
+          { key: "ricochetDamage", amount: 1, cap: 12 }
+        ], "+1 BOUNCE / DMG");
+        emitAudio(state, "vector-hit");
+      } else if (projectile.type === "vector-recoil") {
+        upgradeAbilityStats(state, owner, [
+          { key: "recoilDamage", amount: 2, cap: 18 }
+        ], "+2 BOLT DMG");
+        emitAudio(state, "vector-hit");
+      } else if (projectile.type === "siphon") {
         healWithFeedback(state, owner, projectile.heal);
         owner.abilityStats.siphonHits += 1;
         const changes = [{ key: "siphonDamage", amount: 1, cap: 16 }];
@@ -1113,9 +1171,13 @@ export function stepSimulation(
         const sound = ball.archetypeId === "volt" ? "arc-zap"
           : ball.archetypeId === "phantom" ? "phantom-whoosh"
             : ball.archetypeId === "vortex" ? "vortex-hum"
-              : id === "dash" || id === "shockwave" ? "whoosh"
-                : id === "nova" || id === "shard" ? "crystal"
-                  : id === "mitosis" || id === "detonate" ? "pop" : "pulse";
+              : ball.archetypeId === "reaper" ? (id === "execute" ? "reaper-execute" : "reaper-slice")
+                : ball.archetypeId === "fury" ? (id === "reckless-slam" ? "fury-slam" : "fury-boil")
+                  : ball.archetypeId === "vector" ? (id === "ricochet-bolt" ? "vector-fire" : "vector-recoil")
+                    : ball.archetypeId === "pyre" ? (id === "flare-up" ? "pyre-flare" : "pyre-crackle")
+                      : id === "dash" || id === "shockwave" ? "whoosh"
+                        : id === "nova" || id === "shard" ? "crystal"
+                          : id === "mitosis" || id === "detonate" ? "pop" : "pulse";
         emitAudio(state, sound);
         spawnImpactParticles(state, ball.x, ball.y, ball.color, 7, 0.72, ball, state.balls[1 - index]);
         if (ball.archetypeId === "vanguard" && id === "dash") {
@@ -1132,6 +1194,11 @@ export function stepSimulation(
     }
   }
 
+  updateFighterEntities(state, dt);
+  if (state.winner) {
+    updateKnockoutSequence(state, dt, realDt);
+    return;
+  }
   updateProjectiles(state, dt, width, height);
   if (state.winner) {
     updateKnockoutSequence(state, dt, realDt);
