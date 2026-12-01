@@ -368,6 +368,7 @@ function startFight() {
     selectedFighters.one,
     selectedFighters.two
   );
+  state.audioEvents.push({ type: "faceoff-start", id: state.nextAudioEventId++ });
   recorder.updateMatchNames(state.balls[0].name, state.balls[1].name);
   gameStarted = true;
   paused = false;
