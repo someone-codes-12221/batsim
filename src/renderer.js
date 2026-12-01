@@ -279,7 +279,7 @@ export function createHudCache(elements) {
       lastColor: null,
       lastHp: null,
       lastPercent: null,
-      nextDeltaPulse: false
+      lastDeltaClass: null
     })),
     abilityBars: elements.abilityBars.map((bar) => ({
       ...bar,
@@ -329,22 +329,29 @@ export function renderHud(state, cache, ready = false) {
   }
 
   if (Array.isArray(state.hpEvents)) {
+    const latestEvents = [null, null];
     for (const event of state.hpEvents) {
       const fighterIndex = event.targetId === one.id ? 0
         : event.targetId === two.id ? 1 : -1;
-      if (fighterIndex < 0) continue;
-      const ui = cache.fighters[fighterIndex];
+      if (fighterIndex >= 0) latestEvents[fighterIndex] = event;
+    }
+
+    for (let index = 0; index < latestEvents.length; index += 1) {
+      const event = latestEvents[index];
+      if (!event) continue;
+      const ui = cache.fighters[index];
       const isHeal = event.type === "heal";
       const color = isHeal ? "#7FA68A"
         : event.type === "shield" ? "#C9974A"
           : event.type === "ability" ? "#D96B6B" : "#E5E7EB";
       ui.delta.textContent = (isHeal ? "+" : "-") + Math.ceil(event.amount);
       ui.delta.style.color = color;
-      // Alternate CSS animation names to restart the 600ms fade without forced reflow.
-      const pulseClass = ui.nextDeltaPulse ? "is-pulse-a" : "is-pulse-b";
+
+      // Toggle from the previous name once per rendered frame, without forced reflow.
+      const pulseClass = ui.lastDeltaClass === "is-pulse-a" ? "is-pulse-b" : "is-pulse-a";
       ui.delta.classList.remove("is-pulse-a", "is-pulse-b");
       ui.delta.classList.add(pulseClass);
-      ui.nextDeltaPulse = !ui.nextDeltaPulse;
+      ui.lastDeltaClass = pulseClass;
     }
     state.hpEvents.length = 0;
   }
