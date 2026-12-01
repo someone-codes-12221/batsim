@@ -236,6 +236,13 @@ function beginKnockout(state, defeated) {
   state.winnerColor = victor?.color ?? "#C9CDD4";
   state.winner = victor ? "PLAYER 0" + victor.id + " WINS" : "DRAW";
   state.koSlowRemaining = KO_SLOW_DURATION;
+  state.koFocusX = defeated.x;
+  state.koFocusY = defeated.y;
+  triggerImpactCamera(state, 6, 0.2);
+  for (let mark = 0; mark < 3; mark += 1) {
+    spawnSkidDecal(state, defeated.x, defeated.y, mark * Math.PI * 2 / 3, 1.45, 2.8);
+  }
+  spawnImpactParticles(state, defeated.x, defeated.y, "#D6D9DE", 18, 1.5);
   state.koJustStarted = true;
   state.koOverlayReady = false;
   state.koShards.length = 0;
@@ -276,9 +283,13 @@ function dealDamage(state, attacker, target, amount, heavy = false, damageType =
       state, target.x, target.y - target.radius - 8,
       "-" + Math.ceil(applied), textColor, heavyDamage
     );
-    spawnImpactParticles(state, target.x, target.y, "#D6D9DE", 7, heavyImpact ? 1.3 : 1);
+    spawnImpactParticles(state, target.x, target.y, "#D6D9DE", heavyImpact ? 10 : 7, heavyImpact ? 1.3 : 1, attacker, target);
     state.hitStopTimer = Math.max(state.hitStopTimer, heavyImpact ? 0.045 : 0.018);
-    if (heavyImpact) { state.shakeTimer = Math.max(state.shakeTimer, 0.12); state.shakeStrength = Math.max(state.shakeStrength, 4); }
+    if (heavyImpact) {
+      triggerImpactCamera(state, 4, 0.12);
+      const angle = Math.atan2(attacker.vy, attacker.vx) + Math.PI;
+      spawnSkidDecal(state, (attacker.x + target.x) * 0.5, (attacker.y + target.y) * 0.5, angle, 1.2, 1.8 + Math.random() * 1.2);
+    }
     if (target.hp <= 0 && before > 0) {
       state.shakeTimer = Math.max(state.shakeTimer, 0.18);
       state.shakeStrength = Math.max(state.shakeStrength, 5);
@@ -407,6 +418,9 @@ export function createInitialState(
     gravityWells: [],
     effects: [],
     particles: [],
+    particlePool: [],
+    impactDecals: [],
+    decalPool: [],
     floatingTexts: [],
     hpEvents: [],
     koShards: [],
@@ -417,6 +431,16 @@ export function createInitialState(
     hitStopTimer: 0,
     shakeTimer: 0,
     shakeStrength: 0,
+    shakePhase: 0,
+    vignetteTimer: 0,
+    vignetteStrength: 0,
+    cameraPunchTimer: 0,
+    bannerTimer: 0,
+    bannerDuration: 0,
+    bannerText: "",
+    bannerKind: "tier",
+    koFocusX: width * 0.5,
+    koFocusY: height * 0.5,
     nextAudioEventId: 1,
     nextProjectileId: 1,
     nextCloneId: 1,
@@ -520,6 +544,7 @@ function resolveWallCollision(ball, width, height, state) {
   const top = bounds.top + ball.radius;
   const bottom = bounds.bottom - ball.radius;
   let bounced = false;
+  const impactSpeed = Math.hypot(ball.vx, ball.vy);
 
   let normalX = 0;
   let normalY = 0;
@@ -548,6 +573,7 @@ function resolveWallCollision(ball, width, height, state) {
   }
 
   if (bounced) {
+    if (impactSpeed >= 225) spawnWallScratches(state, ball, normalX, normalY);
     triggerSquash(ball, normalX || 0, normalY || 0);
     getArchetype(ball.archetypeId).hooks.onWallBounce({ ball, state });
     emitAudio(state, "wall");
@@ -602,8 +628,7 @@ function resolveBallCollision(state) {
     const specialDamageToA = getAbilityHitDamage(b, a, state);
     if (specialDamageToA !== null || specialDamageToB !== null) {
       state.hitStopTimer = Math.max(state.hitStopTimer, 0.045);
-      state.shakeTimer = Math.max(state.shakeTimer, 0.12);
-      state.shakeStrength = Math.max(state.shakeStrength, 3.5);
+      triggerImpactCamera(state, 3.8, 0.12);
     }
     const contactReady = state.damageCooldown <= 0;
 
@@ -692,7 +717,7 @@ function updateProjectiles(state, dt, width, height) {
       } else if (projectile.slowDuration) {
         applySlow(target, projectile.slowMultiplier, projectile.slowDuration);
       }
-      spawnImpactParticles(state, target.x, target.y, "#A8C0D3", 7);
+      spawnImpactParticles(state, target.x, target.y, "#A8C0D3", 7, 1, owner, target);
       emitAudio(state, projectile.type === "siphon" ? "pulse" : "crystal");
       updateCombatWinner(state);
       state.projectiles.splice(index, 1);
@@ -714,8 +739,8 @@ function explodePrimedClone(state, owner, target, clone, dx, dy) {
 
   const hitRadius = radius + target.radius;
   spawnImpactParticles(state, clone.x, clone.y, "#D7D4C9", 10, 1.35);
-  state.shakeTimer = Math.max(state.shakeTimer, 0.14);
-  state.shakeStrength = Math.max(state.shakeStrength, 4);
+  triggerImpactCamera(state, 4.5, 0.14);
+  spawnSkidDecal(state, clone.x, clone.y, Math.atan2(owner.vy, owner.vx) + Math.PI, 1.4, 2.4);
   state.hitStopTimer = Math.max(state.hitStopTimer, 0.045);
   emitAudio(state, "detonate");
   if (dx * dx + dy * dy <= hitRadius * hitRadius) dealDamage(state, owner, target, 8, true, "ability");
@@ -959,13 +984,23 @@ export function stepSimulation(
   state.height = height;
   state.elapsed += dt;
   const previousScaleTier = state.scaleTier;
+  const wasSuddenDeath = state.suddenDeathActive;
   state.scaleTier = getScaleTier(state.elapsed);
   if (state.scaleTier > previousScaleTier) {
     state.tierPulseTimer = TIER_PULSE_DURATION;
     state.tierPulseTier = state.scaleTier;
+    state.bannerText = "TIER UP";
+    state.bannerKind = "tier";
+    state.bannerTimer = state.bannerDuration = 0.9;
   }
   state.tierPulseTimer = Math.max(0, state.tierPulseTimer - dt);
   updateSuddenDeathBounds(state, width, height);
+  if (!wasSuddenDeath && state.suddenDeathActive) {
+    state.bannerText = "SUDDEN DEATH";
+    state.bannerKind = "danger";
+    state.bannerTimer = state.bannerDuration = 1.15;
+    triggerImpactCamera(state, 3.5, 0.14);
+  }
   state.damageCooldown = Math.max(0, state.damageCooldown - dt);
 
   for (let index = 0; index < state.balls.length; index += 1) {
@@ -979,7 +1014,7 @@ export function stepSimulation(
       const damage = beforeHp - target.hp;
       target.status.hitFlashTimer = 0.075;
       spawnCombatText(state, target.x, target.y - target.radius - 8, "-" + Math.ceil(damage), "#D96B6B", damage >= 10);
-      spawnImpactParticles(state, target.x, target.y, "#D6D9DE", 8, 1.2);
+      spawnImpactParticles(state, target.x, target.y, "#D6D9DE", 9, 1.2, ball, target);
       state.hitStopTimer = Math.max(state.hitStopTimer, 0.045);
       state.shakeTimer = Math.max(state.shakeTimer, 0.12);
       state.shakeStrength = Math.max(state.shakeStrength, 3.5);
@@ -1008,7 +1043,13 @@ export function stepSimulation(
                 : id === "nova" || id === "shard" ? "crystal"
                   : id === "mitosis" || id === "detonate" ? "pop" : "pulse";
         emitAudio(state, sound);
-        spawnImpactParticles(state, ball.x, ball.y, ball.color, 6, 0.65);
+        spawnImpactParticles(state, ball.x, ball.y, ball.color, 7, 0.72, ball, state.balls[1 - index]);
+        if (ball.archetypeId === "vanguard" && id === "dash") {
+          spawnSkidDecal(state, ball.x, ball.y, Math.atan2(ball.vy, ball.vx) + Math.PI, 1.5, 2.5);
+        } else if (ball.archetypeId === "titan" && id === "shockwave") {
+          spawnSkidDecal(state, ball.x, ball.y, Math.atan2(ball.vy, ball.vx) + Math.PI, 1.3, 2.2);
+          triggerImpactCamera(state, 3.2, 0.12);
+        }
       }
     }
     if (state.winner) {
