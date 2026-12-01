@@ -53,6 +53,27 @@ const TITAN_IRONCLAD_MAX_RADIUS_BONUS = 12;
 const TITAN_SHIELD_HP = 12;
 const TITAN_SHIELD_DURATION = 3;
 
+const VOLT_ARC_RANGE = 220;
+const VOLT_ARC_DAMAGE = 6;
+const VOLT_OVERCHARGE_DURATION = 2.2;
+const VOLT_STATIC_DURATION = 4;
+const MAX_STATIC_NODES = 12;
+const PHANTOM_BLINK_FADE = 0.15;
+const PHANTOM_BLINK_DISTANCE = 75;
+const PHANTOM_LUNGE_DURATION = 0.45;
+const PHANTOM_PHASE_DURATION = 1.2;
+const MAX_GRAVITY_WELLS = 4;
+const VORTEX_WELL_RADIUS = 85;
+const VORTEX_WELL_DURATION = 2.5;
+const VORTEX_REPULSE_RADIUS = 140;
+
+function clampPointToArena(x, y, radius, bounds) {
+  return {
+    x: Math.max(bounds.left + radius, Math.min(bounds.right - radius, x)),
+    y: Math.max(bounds.top + radius, Math.min(bounds.bottom - radius, y))
+  };
+}
+
 function updateWinner(state) {
   const [one, two] = state.balls;
   if (one.hp <= 0 && two.hp <= 0) state.winner = "DRAW";
@@ -88,6 +109,7 @@ function queueShieldText(state, target, amount, sign = "-") {
 
 export function applyDamage(state, attacker, target, rawDamage, damageType = "ability") {
   if (state.winner || target.hp <= 0 || rawDamage <= 0) return 0;
+  if (target.status.phaseTimer > 0 && (damageType === "contact" || damageType === "projectile")) return 0;
 
   // The match-level multiplier affects all damage paths, including abilities that
   // apply damage directly instead of going through the physics contact helper.
@@ -413,6 +435,151 @@ function updateTitanShockwave(context, abilityState, dt) {
   if (effect.elapsed >= effect.duration) abilityState.effect = null;
 }
 
+function castVoltArc({ ball, opponent, state }) {
+  const tier = state.scaleTier || 0;
+  addCombatEffect(state, {
+    type: "volt-arc", x: ball.x, y: ball.y,
+    targetX: opponent.x, targetY: opponent.y,
+    elapsed: 0, duration: 0.15, color: "#C4A455"
+  });
+  applyDamage(state, ball, opponent, VOLT_ARC_DAMAGE + 2 * tier);
+  updateWinner(state);
+}
+
+function castVoltOvercharge({ ball, state }) {
+  const tier = state.scaleTier || 0;
+  ball.status.speedBoostTimer = VOLT_OVERCHARGE_DURATION;
+  ball.status.speedBoostMultiplier = 1.6;
+  const count = Math.min(3 + tier, 6);
+  const speed = Math.hypot(ball.vx, ball.vy) || 1;
+  const ux = ball.vx / speed;
+  const uy = ball.vy / speed;
+  const offset = ball.radius + 14;
+  for (let i = 0; i < count && state.staticNodes.length < MAX_STATIC_NODES; i += 1) {
+    const distance = offset + i * 27;
+    const point = clampPointToArena(ball.x - ux * distance, ball.y - uy * distance, 5, state.arenaBounds);
+    state.staticNodes.push({
+      ownerId: ball.id, x: point.x, y: point.y, radius: 5,
+      lifeRemaining: VOLT_STATIC_DURATION, damage: 4, color: "#C4A455"
+    });
+  }
+}
+
+function castPhantomBlink({ ball }, abilityState) {
+  abilityState.phase = "fade";
+  abilityState.phaseTimer = PHANTOM_BLINK_FADE;
+  abilityState.hit = false;
+  ball.status.blinkFadeTimer = PHANTOM_BLINK_FADE;
+  ball.status.phantomLungeTimer = 0;
+}
+
+function updatePhantomBlink({ ball, opponent, state }, abilityState, dt) {
+  if (abilityState.phase === "fade") {
+    abilityState.phaseTimer = Math.max(0, abilityState.phaseTimer - dt);
+    ball.status.blinkFadeTimer = abilityState.phaseTimer;
+    if (abilityState.phaseTimer <= 0) {
+      const dx = ball.x - opponent.x;
+      const dy = ball.y - opponent.y;
+      const distance = Math.hypot(dx, dy) || 1;
+      const point = clampPointToArena(
+        opponent.x + dx / distance * PHANTOM_BLINK_DISTANCE,
+        opponent.y + dy / distance * PHANTOM_BLINK_DISTANCE,
+        ball.radius, state.arenaBounds
+      );
+      ball.x = point.x;
+      ball.y = point.y;
+      const aimX = opponent.x - ball.x;
+      const aimY = opponent.y - ball.y;
+      const aimDistance = Math.hypot(aimX, aimY) || 1;
+      const speed = ball.baseSpeed * 2.1;
+      ball.vx = aimX / aimDistance * speed;
+      ball.vy = aimY / aimDistance * speed;
+      abilityState.phase = "lunge";
+      abilityState.phaseTimer = PHANTOM_LUNGE_DURATION;
+      ball.status.phantomLungeTimer = PHANTOM_LUNGE_DURATION;
+      addCombatEffect(state, {
+        type: "phantom-afterimage", x: point.x, y: point.y,
+        radius: ball.radius, elapsed: 0, duration: 0.38, color: "#6E6B9E"
+      });
+    }
+  } else if (abilityState.phase === "lunge") {
+    abilityState.phaseTimer = Math.max(0, abilityState.phaseTimer - dt);
+    ball.status.phantomLungeTimer = abilityState.phaseTimer;
+    if (abilityState.phaseTimer <= 0) abilityState.phase = "idle";
+  }
+}
+
+function phantomBlinkHit({ state }, abilityState) {
+  if (abilityState.phase !== "lunge" || abilityState.hit) return null;
+  abilityState.hit = true;
+  return 10 + 3 * (state.scaleTier || 0);
+}
+
+function castPhantomPhase({ ball, state }) {
+  const duration = PHANTOM_PHASE_DURATION + 0.25 * (state.scaleTier || 0);
+  ball.status.phaseTimer = duration;
+  addCombatEffect(state, {
+    type: "phantom-afterimage", x: ball.x, y: ball.y,
+    radius: ball.radius, elapsed: 0, duration: 0.55, color: "#6E6B9E"
+  });
+}
+
+function updatePhantomPhase({ ball }, abilityState) {
+  abilityState.effect = ball.status.phaseTimer > 0 ? { remaining: ball.status.phaseTimer } : null;
+}
+
+function castGravityWell({ ball, opponent, state }, abilityState) {
+  const tier = state.scaleTier || 0;
+  if (state.gravityWells.length >= MAX_GRAVITY_WELLS) state.gravityWells.splice(0, 1);
+  const radius = VORTEX_WELL_RADIUS + 15 * tier;
+  const point = clampPointToArena(opponent.x, opponent.y, radius, state.arenaBounds);
+  state.gravityWells.push({
+    ownerId: ball.id, x: point.x, y: point.y, radius,
+    remaining: VORTEX_WELL_DURATION, tickTimer: 0.5,
+    damage: 2 + tier, color: "#4E8A87"
+  });
+  abilityState.effect = { remaining: VORTEX_WELL_DURATION };
+}
+
+function updateGravityWellAbility(context, abilityState, dt) {
+  if (!abilityState.effect) return;
+  abilityState.effect.remaining = Math.max(0, abilityState.effect.remaining - dt);
+  if (abilityState.effect.remaining <= 0) abilityState.effect = null;
+}
+
+function castVortexRepulse({ ball, opponent, state }) {
+  const tier = state.scaleTier || 0;
+  const radius = VORTEX_REPULSE_RADIUS + 20 * tier;
+  const dx = opponent.x - ball.x;
+  const dy = opponent.y - ball.y;
+  const distance = Math.hypot(dx, dy) || 1;
+  if (distance <= radius + opponent.radius) {
+    applyDamage(state, ball, opponent, 6 + 2 * tier);
+    opponent.vx = dx / distance * 440;
+    opponent.vy = dy / distance * 440;
+    opponent.status.knockbackTimer = 0.32;
+    opponent.status.knockbackSpeed = 440;
+  }
+  for (let i = 0; i < state.projectiles.length; i += 1) {
+    const item = state.projectiles[i];
+    const px = item.x - ball.x, py = item.y - ball.y;
+    if (px * px + py * py > radius * radius) continue;
+    item.vx = -item.vx; item.vy = -item.vy; item.ownerId = ball.id; item.color = "#4E8A87";
+  }
+  for (let i = 0; i < state.clones.length; i += 1) {
+    const item = state.clones[i];
+    const px = item.x - ball.x, py = item.y - ball.y;
+    if (px * px + py * py > radius * radius) continue;
+    item.vx = -item.vx; item.vy = -item.vy; item.ownerId = ball.id;
+    item.color = "#4E8A87"; item.primed = false; item.primeTimer = 0;
+  }
+  addCombatEffect(state, {
+    type: "vortex-repulse", x: ball.x, y: ball.y,
+    radius, elapsed: 0, duration: 0.32, color: "#4E8A87"
+  });
+  updateWinner(state);
+}
+
 function castIronclad({ ball, state }) {
   const bonus = Math.min(
     TITAN_IRONCLAD_RADIUS_STEP,
@@ -528,6 +695,59 @@ export const ARCHETYPES = Object.freeze({
       })
     ]),
     hooks: Object.freeze({ onWallBounce: noWallBounce })
+  }),
+  volt: Object.freeze({
+    id: "volt", name: "Volt", color: "#C4A455", outline: "#D8BD79",
+    maxHp: 100, radius: 40.8, baseSpeed: 275, contactDamage: 4,
+    abilities: Object.freeze([
+      Object.freeze({
+        id: "arc-bolt", name: "Arc Bolt", shortName: "ARC", cooldown: 3,
+        canCast: ({ ball, opponent }) => {
+          const dx = opponent.x - ball.x, dy = opponent.y - ball.y;
+          return dx * dx + dy * dy <= VOLT_ARC_RANGE * VOLT_ARC_RANGE;
+        },
+        onCast: castVoltArc, onUpdate: noUpdate
+      }),
+      Object.freeze({
+        id: "overcharge", name: "Overcharge", shortName: "CHARGE", cooldown: 6,
+        isActive: (ball) => ball.status.speedBoostTimer > 0 && ball.status.speedBoostMultiplier === 1.6,
+        onCast: castVoltOvercharge, onUpdate: noUpdate
+      })
+    ]),
+    hooks: Object.freeze({ onWallBounce: noWallBounce })
+  }),
+  phantom: Object.freeze({
+    id: "phantom", name: "Phantom", color: "#6E6B9E", outline: "#9895BE",
+    maxHp: 100, radius: 40.8, baseSpeed: 275, contactDamage: 5,
+    abilities: Object.freeze([
+      Object.freeze({
+        id: "blink-strike", name: "Blink Strike", shortName: "BLINK", cooldown: 3.8,
+        isActive: (ball, status) => status.blinkFadeTimer > 0 || status.phantomLungeTimer > 0,
+        onCast: castPhantomBlink, onUpdate: updatePhantomBlink, onHit: phantomBlinkHit
+      }),
+      Object.freeze({
+        id: "phase-shift", name: "Phase Shift", shortName: "PHASE", cooldown: 6.5,
+        isActive: (ball, status) => status.phaseTimer > 0,
+        onCast: castPhantomPhase, onUpdate: updatePhantomPhase
+      })
+    ]),
+    hooks: Object.freeze({ onWallBounce: noWallBounce })
+  }),
+  vortex: Object.freeze({
+    id: "vortex", name: "Vortex", color: "#4E8A87", outline: "#79AAA6",
+    maxHp: 100, radius: 40.8, baseSpeed: 275, contactDamage: 5,
+    abilities: Object.freeze([
+      Object.freeze({
+        id: "gravity-well", name: "Gravity Well", shortName: "WELL", cooldown: 4.5,
+        isActive: (ball, status) => Boolean(status.gravityWellActive),
+        onCast: castGravityWell, onUpdate: updateGravityWellAbility
+      }),
+      Object.freeze({
+        id: "repulse", name: "Repulse", shortName: "REPULSE", cooldown: 5.5,
+        onCast: castVortexRepulse, onUpdate: noUpdate
+      })
+    ]),
+    hooks: Object.freeze({ onWallBounce: noWallBounce })
   })
 });
 
@@ -639,6 +859,9 @@ export function getAbilityHudStat(archetypeId, abilityId, scaleTier = 0) {
   const tier = Math.max(0, Math.min(MAX_SCALE_TIER, scaleTier));
   const stats = {
     vanguard: { dash: String(14 + 3 * tier), fortify: String(4 + 2 * tier) },
+    volt: { "arc-bolt": String(6 + 2 * tier), overcharge: "x" + Math.min(6, 3 + tier) },
+    phantom: { "blink-strike": String(10 + 3 * tier), "phase-shift": (1.2 + 0.25 * tier).toFixed(2) + "s" },
+    vortex: { "gravity-well": String(85 + 15 * tier) + "px", repulse: String(6 + 2 * tier) },
     frost: { nova: String(NOVA_RADIUS + 25 * tier) + "px", shard: "x" + (1 + tier) },
     leech: { siphon: (6 + 2 * tier) + "/" + (3 + tier), tether: (2 + tier) + "/" + (2 + tier) },
     splitter: { mitosis: "x" + (CLONES_PER_MITOSIS + tier), detonate: String(getDetonateRadius(tier)) + "px" },
