@@ -6,8 +6,8 @@
     <meta name="theme-color" content="#0D0E11" />
     <meta name="description" content="A minimalist, zero-gravity ball fighting simulation." />
     <title>BATSIM — Zero-G Arena</title>
-    <link rel="stylesheet" href="./style.css?v=9" />
-    <script type="module" src="./src/main.js?v=13"></script>
+    <link rel="stylesheet" href="./style.css?v=10" />
+    <script type="module" src="./src/main.js?v=14"></script>
   </head>
   <body>
     <div class="app-shell">
@@ -23,6 +23,7 @@
           <div class="live-state">
             <span class="state-dot" aria-hidden="true"></span>
             <span id="roundStatus" aria-live="polite">READY</span>
+            <span class="sudden-death-indicator" id="suddenDeathIndicator" hidden>SUDDEN DEATH</span>
             <span class="match-timer" id="matchTimer" aria-live="off">0:00</span>
           </div>
           <button class="audio-toggle" id="muteButton" type="button" aria-pressed="false">Mute</button>
@@ -70,17 +71,40 @@
           <canvas id="arena" width="540" height="540" aria-label="Fighters battling inside a square zero-gravity arena">
             Your browser does not support the canvas element.
           </canvas>
+          <section class="victory-overlay" id="victoryOverlay" role="dialog" aria-modal="true" aria-labelledby="victoryTitle" hidden>
+            <div class="victory-card">
+              <p class="victory-eyebrow">MATCH COMPLETE</p>
+              <h2 class="victory-title" id="victoryTitle">VANGUARD WINS</h2>
+              <p class="victory-duration" id="victoryDuration">MATCH DURATION · 0:00</p>
+              <div class="victory-stats">
+                <article class="victory-fighter-stats">
+                  <h3 id="victoryNameOne">PLAYER 01</h3>
+                  <div class="victory-stat-row"><span>DMG</span><strong id="victoryDamageOne">0</strong></div>
+                  <div class="victory-stat-row"><span>HEAL</span><strong id="victoryHealOne">0</strong></div>
+                  <div class="victory-stat-row"><span>CASTS</span><strong id="victoryCastsOne">0</strong></div>
+                </article>
+                <article class="victory-fighter-stats">
+                  <h3 id="victoryNameTwo">PLAYER 02</h3>
+                  <div class="victory-stat-row"><span>DMG</span><strong id="victoryDamageTwo">0</strong></div>
+                  <div class="victory-stat-row"><span>HEAL</span><strong id="victoryHealTwo">0</strong></div>
+                  <div class="victory-stat-row"><span>CASTS</span><strong id="victoryCastsTwo">0</strong></div>
+                </article>
+              </div>
+              <div class="victory-actions">
+                <button class="match-control match-control-primary" id="victoryRematchButton" type="button">REMATCH</button>
+                <button class="match-control" id="victoryRandomButton" type="button">RANDOM</button>
+                <button class="match-control" id="victoryFightersButton" type="button">CHANGE FIGHTERS</button>
+              </div>
+            </div>
+          </section>
         </main>
 
-        <footer class="controls">
-          <div class="control-actions">
-            <button class="reset-button" id="resetButton" type="button">
-              <span class="reset-icon" aria-hidden="true">↻</span>
-              Reset
-            </button>
-            <button class="fighters-button" id="fightersButton" type="button">Fighters</button>
-          </div>
-          <p class="simulation-note">ZERO GRAVITY <span>·</span> ELASTIC COLLISIONS</p>
+        <footer class="controls" aria-label="Match controls">
+          <button class="match-control" id="speedButton" type="button" aria-label="Change simulation speed">SPEED 1×</button>
+          <button class="match-control" id="pauseButton" type="button" aria-pressed="false">PAUSE</button>
+          <button class="match-control match-control-primary" id="rematchButton" type="button">REMATCH</button>
+          <button class="match-control" id="randomButton" type="button">RANDOM</button>
+          <button class="match-control" id="fightersButton" type="button">FIGHTERS</button>
         </footer>
       </div>
     </div>
