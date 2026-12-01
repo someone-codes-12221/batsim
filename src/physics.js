@@ -446,7 +446,7 @@ export function createInitialState(
     bannerTimer: 0,
     bannerDuration: 0,
     bannerText: "",
-    bannerKind: "tier",
+    bannerKind: "danger",
     koFocusX: width * 0.5,
     koFocusY: height * 0.5,
     nextAudioEventId: 1,
