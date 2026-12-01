@@ -2,9 +2,56 @@ const SOUND_LIMIT = 8;
 const MASTER_VOLUME = 0.42;
 
 let streamDestination = null;
+let sharedAudioContext = null;
+let recordingCarrier = null;
+let recordingCarrierGain = null;
 
 export function getAudioStream() {
   return streamDestination?.stream ?? null;
+}
+
+export async function startRecordingAudio() {
+  if (!sharedAudioContext || sharedAudioContext.state === "closed" || !streamDestination) {
+    throw new Error("Game audio is not initialized. Tap REC again to retry.");
+  }
+
+  if (sharedAudioContext.state === "suspended") {
+    await sharedAudioContext.resume();
+  }
+
+  if (sharedAudioContext.state !== "running") {
+    throw new Error("Game audio could not be resumed for recording.");
+  }
+
+  if (!recordingCarrier) {
+    recordingCarrier = sharedAudioContext.createOscillator();
+    recordingCarrierGain = sharedAudioContext.createGain();
+    recordingCarrier.type = "sine";
+    recordingCarrier.frequency.value = 20;
+    recordingCarrierGain.gain.value = 0.0001;
+    recordingCarrier.connect(recordingCarrierGain);
+    recordingCarrierGain.connect(streamDestination);
+    recordingCarrier.start();
+  }
+
+  return streamDestination.stream;
+}
+
+export function stopRecordingAudio() {
+  if (recordingCarrier) {
+    try {
+      recordingCarrier.stop();
+    } catch {
+      // The carrier may already have stopped during browser teardown.
+    }
+    recordingCarrier.disconnect();
+    recordingCarrier = null;
+  }
+
+  if (recordingCarrierGain) {
+    recordingCarrierGain.disconnect();
+    recordingCarrierGain = null;
+  }
 }
 
 export function createAudioController() {
@@ -32,6 +79,7 @@ export function createAudioController() {
 
     if (!audioContext || audioContext.state === "closed") {
       audioContext = new AudioContextClass();
+      sharedAudioContext = audioContext;
       masterGain = audioContext.createGain();
       masterGain.gain.value = muted ? 0 : MASTER_VOLUME;
       streamDestination = audioContext.createMediaStreamDestination();
