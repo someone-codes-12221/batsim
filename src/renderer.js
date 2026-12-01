@@ -1,4 +1,4 @@
-import { getArchetype, getFighterVisualProfile } from "./abilities.js?v=8";
+import { getArchetype, getFighterVisualProfile } from "./abilities.js?v=9";
 
 const ARENA_COLOR = "#14161B";
 const TEXT_COLOR = "#F0F1F3";
@@ -307,11 +307,17 @@ function drawImpactParticles(context, state) {
     } else if (particle.shape === "spark") {
       const cosine = Math.cos(particle.rotation || 0);
       const sine = Math.sin(particle.rotation || 0);
+      const halfWidth = Math.max(0.7, size * 0.16);
+      const halfLength = size * 0.9;
+      const px = -sine * halfWidth, py = cosine * halfWidth;
+      const lx = cosine * halfLength, ly = sine * halfLength;
       context.beginPath();
-      context.moveTo(particle.x - cosine * size, particle.y - sine * size);
-      context.lineTo(particle.x + cosine * size, particle.y + sine * size);
-      context.lineWidth = Math.max(1, size * 0.28);
-      context.stroke();
+      context.moveTo(particle.x - lx - px, particle.y - ly - py);
+      context.lineTo(particle.x + lx - px, particle.y + ly - py);
+      context.lineTo(particle.x + lx + px, particle.y + ly + py);
+      context.lineTo(particle.x - lx + px, particle.y - ly + py);
+      context.closePath();
+      context.fill();
     } else if (particle.shape === "electric") {
       const cosine = Math.cos(particle.rotation || 0);
       const sine = Math.sin(particle.rotation || 0);
