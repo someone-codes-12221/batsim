@@ -340,8 +340,8 @@ function drawLeechAccessory(context, ball, elapsed) {
 
 function drawSplitterAccessory(context, ball, state) {
   const count = getFighterVisualProfile("splitter", state.scaleTier).nucleusDots;
-  const scatter = ball.castPulseType === "mitosis"
-    ? 1 - Math.min(1, ball.castPulseTimer / 0.2) : 1;
+  const scatter = ball.castPulseType === "mitosis" && ball.castPulseTimer > 0
+    ? Math.sin(Math.PI * (1 - ball.castPulseTimer / 0.2)) : 0;
   context.fillStyle = "#E0C18A";
   context.strokeStyle = "#755A32";
   context.lineWidth = 0.8;
