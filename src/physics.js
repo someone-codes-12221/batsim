@@ -549,7 +549,7 @@ function updateProjectiles(state, dt, width, height) {
     const dx = target.x - projectile.x;
     const dy = target.y - projectile.y;
     const hitRadius = target.radius + projectile.radius;
-    if (dx * dx + dy * dy <= hitRadius * hitRadius) {
+    if (dx * dx + dy * dy <= hitRadius * hitRadius && target.status.phaseTimer <= 0) {
       dealDamage(state, owner, target, projectile.damage, false, "projectile");
       if (projectile.type === "siphon") {
         healWithFeedback(state, owner, projectile.heal);
