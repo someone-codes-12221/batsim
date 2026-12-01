@@ -189,6 +189,52 @@ function drawFloatingText(context, state) {
   context.lineWidth = 1;
 }
 
+function drawSuddenDeathBounds(context, state) {
+  if (!state.suddenDeathActive || state.arenaInset <= 0) return;
+  const inset = state.arenaInset;
+  const width = state.width;
+  const height = state.height;
+  context.fillStyle = "#0A0B0E";
+  context.fillRect(0, 0, width, inset);
+  context.fillRect(0, height - inset, width, inset);
+  context.fillRect(0, inset, inset, height - inset * 2);
+  context.fillRect(width - inset, inset, inset, height - inset * 2);
+  context.strokeStyle = "#69717D";
+  context.lineWidth = 1.5;
+  context.strokeRect(inset + 0.75, inset + 0.75, width - inset * 2 - 1.5, height - inset * 2 - 1.5);
+}
+
+function drawKoShards(context, state) {
+  for (const shard of state.koShards) {
+    context.save();
+    context.translate(shard.x, shard.y);
+    context.rotate(shard.angle);
+    context.globalAlpha = Math.max(0, shard.life / shard.maxLife);
+    context.fillStyle = shard.color;
+    context.strokeStyle = "#0D0E11";
+    context.lineWidth = 1.4;
+    const half = shard.size * 0.5;
+    context.beginPath();
+    if (shard.shape === "triangle") {
+      context.moveTo(0, -half);
+      context.lineTo(half, half);
+      context.lineTo(-half, half);
+    } else if (shard.shape === "diamond") {
+      context.moveTo(0, -half);
+      context.lineTo(half * 0.72, 0);
+      context.lineTo(0, half);
+      context.lineTo(-half * 0.72, 0);
+    } else {
+      context.rect(-half * 0.72, -half * 0.72, half * 1.44, half * 1.44);
+    }
+    context.closePath();
+    context.fill();
+    context.stroke();
+    context.restore();
+  }
+  context.globalAlpha = 1;
+}
+
 function drawBall(context, ball) {
   context.beginPath();
   context.arc(ball.x, ball.y, ball.radius, 0, TAU);
@@ -226,6 +272,7 @@ export function renderArena(context, state) {
   context.clearRect(0, 0, state.width, state.height);
   context.fillStyle = ARENA_COLOR;
   context.fillRect(0, 0, state.width, state.height);
+  drawSuddenDeathBounds(context, state);
 
   if (state.shakeTimer > 0 && state.shakeStrength > 0) {
     const phase = (0.18 - state.shakeTimer) * 92;
@@ -240,8 +287,11 @@ export function renderArena(context, state) {
   drawTethers(context, state);
   drawProjectiles(context, state);
   drawClones(context, state);
-  for (const ball of state.balls) drawBall(context, ball);
+  for (const ball of state.balls) {
+    if (ball.id !== state.knockedOutId) drawBall(context, ball);
+  }
   drawFloatingText(context, state);
+  drawKoShards(context, state);
 
   context.setTransform(1, 0, 0, 1, 0, 0);
   context.globalAlpha = 1;
@@ -289,9 +339,11 @@ export function createHudCache(elements) {
     })),
     roundStatus: elements.roundStatus,
     matchTimer: elements.matchTimer,
+    suddenDeathIndicator: elements.suddenDeathIndicator,
     lastRoundText: null,
     lastMatchTime: null,
-    lastFinished: null
+    lastFinished: null,
+    lastSuddenDeath: null
   };
 }
 
@@ -393,6 +445,11 @@ export function renderHud(state, cache, ready = false) {
   if (cache.lastMatchTime !== matchTime) {
     cache.matchTimer.textContent = matchTime;
     cache.lastMatchTime = matchTime;
+  }
+
+  if (cache.lastSuddenDeath !== state.suddenDeathActive) {
+    cache.suddenDeathIndicator.hidden = !state.suddenDeathActive;
+    cache.lastSuddenDeath = state.suddenDeathActive;
   }
 
   const finished = Boolean(state.winner);
