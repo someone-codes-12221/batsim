@@ -1,4 +1,4 @@
-import { getArchetype } from "./abilities.js?v=7";
+import { getArchetype, getFighterVisualProfile } from "./abilities.js?v=8";
 
 const ARENA_COLOR = "#14161B";
 const TEXT_COLOR = "#F0F1F3";
@@ -235,7 +235,224 @@ function drawKoShards(context, state) {
   context.globalAlpha = 1;
 }
 
-function drawBall(context, ball) {
+function drawRotatedPolygon(context, cx, cy, angle, x1, y1, x2, y2, x3, y3, x4, y4, x5, y5) {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  context.beginPath();
+  context.moveTo(cx + x1 * cos - y1 * sin, cy + x1 * sin + y1 * cos);
+  context.lineTo(cx + x2 * cos - y2 * sin, cy + x2 * sin + y2 * cos);
+  context.lineTo(cx + x3 * cos - y3 * sin, cy + x3 * sin + y3 * cos);
+  context.lineTo(cx + x4 * cos - y4 * sin, cy + x4 * sin + y4 * cos);
+  if (Number.isFinite(x5) && Number.isFinite(y5)) {
+    context.lineTo(cx + x5 * cos - y5 * sin, cy + x5 * sin + y5 * cos);
+  }
+  context.closePath();
+}
+
+function drawRotatedCrescent(context, cx, cy, angle) {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const x0 = cx - 5 * cos + 5 * sin;
+  const y0 = cy - 5 * sin - 5 * cos;
+  const x1 = cx + 5 * cos + sin;
+  const y1 = cy + 5 * sin - cos;
+  const x2 = cx + 3 * cos - 6 * sin;
+  const y2 = cy + 3 * sin + 6 * cos;
+  const x3 = cx - 5 * cos + 5 * sin;
+  const y3 = cy - 5 * sin - 5 * cos;
+  context.beginPath();
+  context.moveTo(x0, y0);
+  context.quadraticCurveTo(x1, y1, x2, y2);
+  context.quadraticCurveTo(cx + sin, cy - cos, x3, y3);
+}
+
+function drawVanguardAccessory(context, ball, opponent, elapsed) {
+  const dashLocked = ball.status.telegraphTimer > 0 || ball.status.dashTimer > 0;
+  const targetX = dashLocked ? opponent.x - ball.x : ball.vx;
+  const targetY = dashLocked ? opponent.y - ball.y : ball.vy;
+  const angle = Math.atan2(targetY, targetX);
+  const r = ball.radius - 2;
+  context.fillStyle = "#252A32";
+  context.strokeStyle = "#89919D";
+  context.lineWidth = 1.2;
+  drawRotatedPolygon(context, ball.x, ball.y, angle,
+    r + 5, 0, r - 7, -8, r - 4, 0, r - 7, 8);
+  context.fill();
+  context.stroke();
+
+  if (ball.status.armorTimer > 0) {
+    const radius = ball.radius + 7;
+    context.strokeStyle = "#B58A82";
+    context.lineWidth = 4;
+    for (let i = 0; i < 4; i += 1) {
+      const a = elapsed * 0.08 + i * Math.PI / 2 + 0.22;
+      const x = ball.x + Math.cos(a) * radius;
+      const y = ball.y + Math.sin(a) * radius;
+      drawRotatedPolygon(context, x, y, a + Math.PI / 2,
+        -7, -4, 5, -4, 8, 4, 8, 4);
+      context.stroke();
+    }
+  }
+}
+
+function drawFrostAccessory(context, ball, elapsed) {
+  const castBoost = ball.castPulseType === "nova" || ball.castPulseType === "shard"
+    ? 2.8 * Math.min(1, ball.castPulseTimer / 0.2) : 0;
+  const spin = elapsed * (0.72 + castBoost);
+  const orbit = ball.radius + 5;
+  context.fillStyle = "#AFC1D0";
+  context.strokeStyle = "#5D748A";
+  context.lineWidth = 1;
+  for (let i = 0; i < 3; i += 1) {
+    const angle = spin + i * TAU / 3;
+    const x = ball.x + Math.cos(angle) * orbit;
+    const y = ball.y + Math.sin(angle) * orbit;
+    const size = 4.8;
+    context.beginPath();
+    context.moveTo(x, y - size);
+    context.lineTo(x + size * 0.72, y);
+    context.lineTo(x, y + size);
+    context.lineTo(x - size * 0.72, y);
+    context.closePath();
+    context.fill();
+    context.stroke();
+  }
+}
+
+function drawLeechAccessory(context, ball, elapsed) {
+  const pulse = 0.5 + 0.5 * Math.sin(elapsed * 2.1);
+  context.beginPath();
+  context.arc(ball.x, ball.y, ball.radius * 0.77, 0, TAU);
+  context.strokeStyle = "rgba(47, 34, 48, " + (0.48 + pulse * 0.18) + ")";
+  context.lineWidth = 3.2;
+  context.stroke();
+
+  const orbit = ball.radius + 3;
+  context.fillStyle = "#573B50";
+  for (let i = 0; i < 2; i += 1) {
+    const angle = -elapsed * 0.52 + i * Math.PI;
+    const x = ball.x + Math.cos(angle) * orbit;
+    const y = ball.y + Math.sin(angle) * orbit;
+    drawRotatedCrescent(context, x, y, angle + Math.PI / 2);
+    context.fill();
+  }
+}
+
+function drawSplitterAccessory(context, ball, state) {
+  const count = getFighterVisualProfile("splitter", state.scaleTier).nucleusDots;
+  const scatter = ball.castPulseType === "mitosis" && ball.castPulseTimer > 0
+    ? Math.sin(Math.PI * (1 - ball.castPulseTimer / 0.2)) : 0;
+  context.fillStyle = "#E0C18A";
+  context.strokeStyle = "#755A32";
+  context.lineWidth = 0.8;
+  for (let i = 0; i < count; i += 1) {
+    const angle = state.elapsed * 0.65 + i * TAU / count;
+    const baseRadius = ball.radius * 0.48;
+    const radius = baseRadius + scatter * 13;
+    const x = ball.x + Math.cos(angle) * radius;
+    const y = ball.y + Math.sin(angle) * radius;
+    context.beginPath();
+    context.arc(x, y, 2.2, 0, TAU);
+    context.fill();
+    context.stroke();
+  }
+}
+
+function drawTitanAccessory(context, ball) {
+  const shieldActive = ball.status.shieldTimer > 0 && ball.status.shieldHp > 0;
+  const outer = ball.radius + (shieldActive ? 10 : 5);
+  const inner = ball.radius - 1;
+  context.fillStyle = shieldActive ? "#737C89" : "#555E6B";
+  context.strokeStyle = shieldActive ? "#C2C9D3" : "#89919D";
+  context.lineWidth = 1.2;
+  for (let i = 0; i < 4; i += 1) {
+    const angle = i * Math.PI / 2 + Math.PI / 4;
+    const mid = (outer + inner) * 0.5;
+    const halfLength = shieldActive ? 12 : 9;
+    const halfWidth = shieldActive ? 5 : 3.8;
+    const cx = ball.x + Math.cos(angle) * mid;
+    const cy = ball.y + Math.sin(angle) * mid;
+    drawRotatedPolygon(context, cx, cy, angle,
+      -halfLength, -halfWidth,
+      halfLength - 3, -halfWidth,
+      halfLength + 2, 0,
+      halfLength - 3, halfWidth,
+      -halfLength, halfWidth);
+    context.fill();
+    context.stroke();
+  }
+}
+
+function drawFighterAccessory(context, ball, opponent, state) {
+  switch (ball.archetypeId) {
+    case "vanguard":
+      drawVanguardAccessory(context, ball, opponent, state.elapsed);
+      break;
+    case "frost":
+      drawFrostAccessory(context, ball, state.elapsed);
+      break;
+    case "leech":
+      drawLeechAccessory(context, ball, state.elapsed);
+      break;
+    case "splitter":
+      drawSplitterAccessory(context, ball, state);
+      break;
+    case "titan":
+      drawTitanAccessory(context, ball);
+      break;
+  }
+
+  if (ball.status.speedMultiplier < 1) {
+    const tickCount = 8;
+    context.strokeStyle = "rgba(161, 187, 205, 0.72)";
+    context.lineWidth = 2;
+    for (let i = 0; i < tickCount; i += 1) {
+      const angle = i * TAU / tickCount + state.elapsed * 0.12;
+      const inner = ball.radius + 2;
+      const outer = inner + (i % 2 === 0 ? 5 : 3);
+      context.beginPath();
+      context.moveTo(ball.x + Math.cos(angle) * inner, ball.y + Math.sin(angle) * inner);
+      context.lineTo(ball.x + Math.cos(angle) * outer, ball.y + Math.sin(angle) * outer);
+      context.stroke();
+    }
+  }
+
+  if (ball.castPulseTimer > 0) {
+    const progress = 1 - ball.castPulseTimer / 0.2;
+    const radius = ball.radius + 4 + progress * 13;
+    context.beginPath();
+    context.arc(ball.x, ball.y, radius, 0, TAU);
+    context.strokeStyle = "rgba(220, 224, 230, " + (0.48 * (1 - progress)) + ")";
+    context.lineWidth = 1.5;
+    context.stroke();
+  }
+}
+
+function drawTierPulse(context, ball, state) {
+  if (state.tierPulseTimer <= 0) return;
+  const progress = 1 - state.tierPulseTimer / 0.42;
+  const radius = ball.radius + 7 + progress * 26;
+  context.beginPath();
+  context.arc(ball.x, ball.y, radius, 0, TAU);
+  context.strokeStyle = "rgba(211, 216, 224, " + (0.62 * (1 - progress)) + ")";
+  context.lineWidth = 1.8;
+  context.stroke();
+}
+
+function drawBall(context, ball, opponent, state) {
+  const castProgress = ball.castPulseTimer > 0
+    ? 1 - ball.castPulseTimer / 0.2 : 1;
+  const castScale = ball.castPulseTimer > 0
+    ? 1 + 0.12 * Math.sin(Math.PI * castProgress) : 1;
+  const scaleX = (ball.scaleX || 1) * castScale;
+  const scaleY = (ball.scaleY || 1) * castScale;
+
+  context.save();
+  context.translate(ball.x, ball.y);
+  context.rotate(ball.squashAngle || 0);
+  context.scale(scaleX, scaleY);
+  context.translate(-ball.x, -ball.y);
+
   context.beginPath();
   context.arc(ball.x, ball.y, ball.radius, 0, TAU);
   context.fillStyle = ball.status.hitFlashTimer > 0 ? "#E5E7EB" : ball.color;
@@ -255,14 +472,18 @@ function drawBall(context, ball) {
   context.strokeStyle = ball.status.speedMultiplier < 1 ? "#91AEC5" : ball.outline;
   context.stroke();
 
+  drawArmorAndShield(context, ball);
+  drawTelegraphPulse(context, ball);
+  drawFighterAccessory(context, ball, opponent, state);
+  context.restore();
+
+  // Keep the HP readout outside all squash/pop transforms for perfect legibility.
   context.fillStyle = TEXT_COLOR;
   context.font = "700 20px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
   context.textAlign = "center";
   context.textBaseline = "middle";
   context.fillText(String(Math.ceil(ball.hp)), ball.x, ball.y + 1);
-
-  drawArmorAndShield(context, ball);
-  drawTelegraphPulse(context, ball);
+  drawTierPulse(context, ball, state);
 }
 
 export function renderArena(context, state) {
@@ -287,8 +508,10 @@ export function renderArena(context, state) {
   drawTethers(context, state);
   drawProjectiles(context, state);
   drawClones(context, state);
-  for (const ball of state.balls) {
-    if (ball.id !== state.knockedOutId) drawBall(context, ball);
+  for (let index = 0; index < state.balls.length; index += 1) {
+    const ball = state.balls[index];
+    const opponent = state.balls[1 - index];
+    if (ball.id !== state.knockedOutId) drawBall(context, ball, opponent, state);
   }
   drawFloatingText(context, state);
   drawKoShards(context, state);
