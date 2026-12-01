@@ -100,6 +100,15 @@ export function createAudioController() {
       case "shockwave":
         tone({ frequency: 118, endFrequency: 42, duration: 0.22, type: "sine", volume: 0.24, filter: 360 });
         break;
+      case "arc-zap":
+        tone({ frequency: 720, endFrequency: 260, duration: 0.075, type: "square", volume: 0.13, filter: 2100 });
+        break;
+      case "phantom-whoosh":
+        tone({ frequency: 330, endFrequency: 92, duration: 0.19, type: "triangle", volume: 0.14, filter: 540 });
+        break;
+      case "vortex-hum":
+        tone({ frequency: 92, endFrequency: 58, duration: 0.26, type: "sine", volume: 0.19, filter: 280 });
+        break;
       case "ko":
         tone({ frequency: 72, endFrequency: 28, duration: 0.42, type: "sine", volume: 0.3, filter: 180 });
         break;

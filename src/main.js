@@ -2,10 +2,10 @@ import {
   FIXED_STEP,
   createInitialState,
   stepSimulation
-} from "./physics.js?v=17";
-import { createHudCache, renderArena, renderHud } from "./renderer.js?v=14";
-import { ARCHETYPES, getAbilityHudStat, getArchetype } from "./abilities.js?v=7";
-import { createAudioController } from "./audio.js?v=2";
+} from "./physics.js?v=18";
+import { createHudCache, renderArena, renderHud } from "./renderer.js?v=15";
+import { ARCHETYPES, getAbilityHudStat, getArchetype } from "./abilities.js?v=8";
+import { createAudioController } from "./audio.js?v=3";
 
 const canvas = document.querySelector("#arena");
 const context = canvas?.getContext("2d");

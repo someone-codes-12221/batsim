@@ -24,6 +24,36 @@ function drawAbilityEffects(context, state) {
 
   for (const effect of state.effects) {
     const progress = effect.elapsed / effect.duration;
+    if (effect.type === "volt-arc") {
+      const dx = effect.targetX - effect.x;
+      const dy = effect.targetY - effect.y;
+      const length = Math.hypot(dx, dy) || 1;
+      const px = -dy / length, py = dx / length;
+      context.beginPath();
+      context.moveTo(effect.x, effect.y);
+      for (let step = 1; step < 7; step += 1) {
+        const t = step / 7;
+        const offset = (step % 2 ? 1 : -1) * 5.5;
+        context.lineTo(effect.x + dx * t + px * offset, effect.y + dy * t + py * offset);
+      }
+      context.lineTo(effect.targetX, effect.targetY);
+      context.strokeStyle = "#C4A455";
+      context.globalAlpha = 1 - progress;
+      context.lineWidth = 2.2;
+      context.stroke();
+      continue;
+    }
+    if (effect.type === "phantom-afterimage") {
+      context.beginPath();
+      context.arc(effect.x, effect.y, effect.radius, 0, TAU);
+      context.strokeStyle = "#6E6B9E";
+      context.globalAlpha = 0.32 * (1 - progress);
+      context.lineWidth = 2;
+      context.setLineDash([5, 5]);
+      context.stroke();
+      context.setLineDash([]);
+      continue;
+    }
     const radius = effect.radius * Math.min(1, 0.35 + progress * 0.65);
     context.beginPath();
     context.arc(effect.x, effect.y, radius, 0, TAU);
@@ -88,6 +118,47 @@ function drawProjectiles(context, state) {
     context.lineWidth = 1.2;
     context.stroke();
   }
+}
+
+function drawNewEntities(context, state) {
+  for (const node of state.staticNodes) {
+    const fade = Math.min(1, node.lifeRemaining / 0.45);
+    context.globalAlpha = fade;
+    context.fillStyle = "#C4A455";
+    context.strokeStyle = "#E0C987";
+    context.lineWidth = 1;
+    context.beginPath();
+    context.arc(node.x, node.y, node.radius, 0, TAU);
+    context.fill();
+    context.stroke();
+    context.beginPath();
+    context.moveTo(node.x - 3, node.y);
+    context.lineTo(node.x + 3, node.y);
+    context.moveTo(node.x, node.y - 3);
+    context.lineTo(node.x, node.y + 3);
+    context.stroke();
+  }
+  for (const well of state.gravityWells) {
+    const pulse = 0.5 + 0.5 * Math.sin(state.elapsed * 5);
+    context.globalAlpha = 0.5 + pulse * 0.15;
+    context.strokeStyle = "#4E8A87";
+    context.lineWidth = 1.8;
+    context.setLineDash([7, 5]);
+    context.beginPath();
+    context.arc(well.x, well.y, well.radius * (0.96 + pulse * 0.04), 0, TAU);
+    context.stroke();
+    context.setLineDash([]);
+    context.globalAlpha = 0.28;
+    context.beginPath();
+    context.arc(well.x, well.y, well.radius * 0.56, 0, TAU);
+    context.stroke();
+    context.globalAlpha = 0.8;
+    context.beginPath();
+    context.arc(well.x, well.y, 3, 0, TAU);
+    context.fillStyle = "#86B6B1";
+    context.fill();
+  }
+  context.globalAlpha = 1;
 }
 
 function drawClones(context, state) {
@@ -383,6 +454,54 @@ function drawTitanAccessory(context, ball) {
   }
 }
 
+function drawVoltAccessory(context, ball, elapsed) {
+  context.fillStyle = "#8E753D";
+  context.strokeStyle = "#D3B56E";
+  context.lineWidth = 1.1;
+  for (let i = 0; i < 2; i += 1) {
+    const angle = elapsed * 0.8 + i * Math.PI;
+    const cx = ball.x + Math.cos(angle) * (ball.radius + 3);
+    const cy = ball.y + Math.sin(angle) * (ball.radius + 3);
+    drawRotatedPolygon(context, cx, cy, angle + Math.PI / 2,
+      -4, -8, 5, -2, 10, 0, 4, 3, -4, 8);
+    context.fill();
+    context.stroke();
+  }
+}
+
+function drawPhantomAccessory(context, ball, elapsed) {
+  const rotation = elapsed * 0.45;
+  context.beginPath();
+  context.arc(ball.x, ball.y, ball.radius + 5, rotation, rotation + Math.PI * 0.62);
+  context.arc(ball.x, ball.y, ball.radius + 5, rotation + Math.PI, rotation + Math.PI * 1.62);
+  context.strokeStyle = "#8B88B5";
+  context.lineWidth = 2;
+  context.setLineDash([5, 4]);
+  context.stroke();
+  context.setLineDash([]);
+  if (ball.status.phaseTimer > 0) {
+    context.globalAlpha = 0.38;
+    context.beginPath();
+    context.arc(ball.x + 5, ball.y - 3, ball.radius + 9, 0, TAU);
+    context.strokeStyle = "#B5B2D3";
+    context.lineWidth = 1.5;
+    context.stroke();
+    context.globalAlpha = 1;
+  }
+}
+
+function drawVortexAccessory(context, ball, elapsed) {
+  context.strokeStyle = "#6D9E9A";
+  context.lineWidth = 2;
+  for (let i = 0; i < 2; i += 1) {
+    const angle = elapsed * (i === 0 ? 0.42 : -0.34) + i * Math.PI;
+    const radius = ball.radius + 6 + i * 3;
+    context.beginPath();
+    context.ellipse(ball.x, ball.y, radius, radius * 0.68, angle, -1.15, 1.15);
+    context.stroke();
+  }
+}
+
 function drawFighterAccessory(context, ball, opponent, state) {
   switch (ball.archetypeId) {
     case "vanguard":
@@ -399,6 +518,15 @@ function drawFighterAccessory(context, ball, opponent, state) {
       break;
     case "titan":
       drawTitanAccessory(context, ball);
+      break;
+    case "volt":
+      drawVoltAccessory(context, ball, state.elapsed);
+      break;
+    case "phantom":
+      drawPhantomAccessory(context, ball, state.elapsed);
+      break;
+    case "vortex":
+      drawVortexAccessory(context, ball, state.elapsed);
       break;
   }
 
@@ -452,6 +580,7 @@ function drawBall(context, ball, opponent, state) {
   context.rotate(ball.squashAngle || 0);
   context.scale(scaleX, scaleY);
   context.translate(-ball.x, -ball.y);
+  context.globalAlpha = ball.status.phaseTimer > 0 ? 0.35 : 1;
 
   context.beginPath();
   context.arc(ball.x, ball.y, ball.radius, 0, TAU);
@@ -475,6 +604,7 @@ function drawBall(context, ball, opponent, state) {
   drawArmorAndShield(context, ball);
   drawTelegraphPulse(context, ball);
   drawFighterAccessory(context, ball, opponent, state);
+  context.globalAlpha = 1;
   context.restore();
 
   // Keep the HP readout outside all squash/pop transforms for perfect legibility.
@@ -505,13 +635,14 @@ export function renderArena(context, state) {
   drawTrails(context, state);
   drawImpactParticles(context, state);
   drawAbilityEffects(context, state);
+  drawNewEntities(context, state);
   drawTethers(context, state);
   drawProjectiles(context, state);
   drawClones(context, state);
   for (let index = 0; index < state.balls.length; index += 1) {
     const ball = state.balls[index];
     const opponent = state.balls[1 - index];
-    if (ball.id !== state.knockedOutId) drawBall(context, ball, opponent, state);
+    if (ball.id !== state.knockedOutId && ball.status.blinkFadeTimer <= 0) drawBall(context, ball, opponent, state);
   }
   drawFloatingText(context, state);
   drawKoShards(context, state);
