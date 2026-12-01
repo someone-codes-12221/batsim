@@ -406,13 +406,15 @@ function castDetonate({ ball, state }) {
   }
 }
 
-function castTitanShockwave({ ball }, abilityState) {
+function castTitanShockwave({ ball, state }, abilityState) {
+  const tier = state.scaleTier || 0;
   abilityState.effect = {
     type: "titan-shockwave",
     elapsed: 0,
     duration: TITAN_SHOCKWAVE_DURATION,
     radius: 0,
-    maxRadius: TITAN_SHOCKWAVE_RADIUS,
+    maxRadius: TITAN_SHOCKWAVE_RADIUS + 12 * tier,
+    magnitude: 1 + 0.12 * tier,
     hit: false
   };
 }
