@@ -23,7 +23,7 @@ if (!canvas || !context || Object.values(elements).some((element) => !element)) 
   throw new Error("BATSIM could not initialize: a required page element is missing.");
 }
 
-let state = createInitialState();
+let state = createInitialState(canvas.width, canvas.height);
 let accumulator = 0;
 let previousFrameTime = 0;
 
@@ -33,7 +33,7 @@ function draw() {
 }
 
 function resetSimulation() {
-  state = createInitialState();
+  state = createInitialState(canvas.width, canvas.height);
   accumulator = 0;
   previousFrameTime = 0;
   draw();
@@ -52,7 +52,7 @@ function animate(timestamp) {
     accumulator += frameDelta;
 
     while (accumulator >= FIXED_STEP) {
-      stepSimulation(state, FIXED_STEP);
+      stepSimulation(state, FIXED_STEP, canvas.width, canvas.height);
       accumulator -= FIXED_STEP;
     }
   } else {
