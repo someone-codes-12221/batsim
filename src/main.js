@@ -368,6 +368,7 @@ function startFight() {
     selectedFighters.one,
     selectedFighters.two
   );
+  recorder.updateMatchNames(state.balls[0].name, state.balls[1].name);
   gameStarted = true;
   paused = false;
   elements.selector.hidden = true;
