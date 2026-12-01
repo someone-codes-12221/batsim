@@ -117,6 +117,28 @@ h1 span {
   letter-spacing: 0.1em;
 }
 
+.sudden-death-indicator {
+  padding: 3px 5px;
+  border: 1px solid #55452D;
+  border-radius: 3px;
+  color: #C9974A;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 7px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  white-space: nowrap;
+  animation: sudden-death-enter 240ms ease-out both;
+}
+
+.sudden-death-indicator[hidden] {
+  display: none;
+}
+
+@keyframes sudden-death-enter {
+  from { opacity: 0; transform: translateY(-2px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 .match-timer {
   padding-left: 8px;
   border-left: 1px solid #303540;
@@ -360,6 +382,7 @@ h1 span {
 }
 
 .arena-frame {
+  position: relative;
   width: 100%;
   height: auto;
   flex: 0 0 auto;
@@ -379,17 +402,55 @@ h1 span {
 }
 
 .controls {
-  display: flex;
-  min-height: 38px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 6px;
+  width: 100%;
+  min-height: 38px;
 }
 
-.control-actions {
-  display: flex;
+.match-control {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 36px;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  padding: 0 6px;
+  border: 1px solid #303540;
+  border-radius: 5px;
+  background: #15181E;
+  color: #ADB4BF;
+  cursor: pointer;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.045em;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.match-control:hover {
+  border-color: #505967;
+  background: #1B2028;
+  color: #E4E7EC;
+}
+
+.match-control:focus-visible {
+  outline: 2px solid #8C96A5;
+  outline-offset: 2px;
+}
+
+.match-control[aria-pressed="true"] {
+  border-color: #596273;
+  background: #242A34;
+  color: #E5E7EB;
+}
+
+.match-control-primary {
+  border-color: #4C5665;
+  background: #252C37;
+  color: #E2E5EA;
 }
 
 .fighters-button {
@@ -838,5 +899,159 @@ h1 span {
 
   .simulation-note {
     white-space: normal;
+  }
+}
+
+
+/* Match-end presentation stays inside the square arena. */
+.victory-overlay {
+  position: absolute;
+  z-index: 5;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow-y: auto;
+  padding: 14px;
+  background: rgba(8, 10, 14, 0.94);
+}
+
+.victory-overlay[hidden] {
+  display: none;
+}
+
+.victory-card {
+  width: min(100%, 430px);
+  padding: clamp(12px, 3.4vw, 20px);
+  border: 1px solid #353B46;
+  border-radius: 7px;
+  background: #11141A;
+}
+
+.victory-eyebrow {
+  margin: 0 0 7px;
+  color: #828B99;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 8px;
+  letter-spacing: 0.16em;
+  text-align: center;
+}
+
+.victory-title {
+  margin: 0;
+  color: #E5E7EB;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: clamp(17px, 4.8vw, 25px);
+  font-weight: 800;
+  letter-spacing: 0.035em;
+  line-height: 1.15;
+  text-align: center;
+}
+
+.victory-duration {
+  margin: 8px 0 15px;
+  color: #858D99;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  text-align: center;
+}
+
+.victory-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.victory-fighter-stats {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #2B303A;
+  border-radius: 5px;
+  background: #0D1015;
+}
+
+.victory-fighter-stats h3 {
+  overflow: hidden;
+  margin: 0 0 9px;
+  color: #D7DBE2;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9px;
+  letter-spacing: 0.035em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.victory-stat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 0;
+  border-top: 1px solid #252A33;
+  color: #7F8895;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 8px;
+  letter-spacing: 0.08em;
+}
+
+.victory-stat-row strong {
+  color: #E1E4E9;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.victory-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+  margin-top: 13px;
+}
+
+.victory-actions .match-control:last-child {
+  grid-column: 1 / -1;
+}
+
+.victory-actions .match-control {
+  min-height: 34px;
+  font-size: 8px;
+}
+
+@media (max-width: 360px) {
+  .controls {
+    gap: 4px;
+  }
+
+  .match-control {
+    min-height: 34px;
+    padding: 0 3px;
+    font-size: 7px;
+    letter-spacing: 0.015em;
+  }
+
+  .sudden-death-indicator {
+    padding: 2px 3px;
+    font-size: 6px;
+    letter-spacing: 0.04em;
+  }
+
+  .victory-overlay {
+    padding: 9px;
+  }
+
+  .victory-card {
+    padding: 11px;
+  }
+
+  .victory-fighter-stats {
+    padding: 7px;
+  }
+
+  .victory-fighter-stats h3 {
+    font-size: 8px;
+  }
+
+  .victory-stat-row {
+    font-size: 7px;
   }
 }
