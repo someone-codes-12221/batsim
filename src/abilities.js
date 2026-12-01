@@ -533,6 +533,7 @@ function castGravityWell({ ball, opponent, state }, abilityState) {
   if (state.gravityWells.length >= MAX_GRAVITY_WELLS) state.gravityWells.splice(0, 1);
   const radius = VORTEX_WELL_RADIUS + 15 * tier;
   const point = clampPointToArena(opponent.x, opponent.y, radius, state.arenaBounds);
+  ball.status.gravityWellTimer = VORTEX_WELL_DURATION;
   state.gravityWells.push({
     ownerId: ball.id, x: point.x, y: point.y, radius,
     remaining: VORTEX_WELL_DURATION, tickTimer: 0.5,
@@ -562,12 +563,14 @@ function castVortexRepulse({ ball, opponent, state }) {
   }
   for (let i = 0; i < state.projectiles.length; i += 1) {
     const item = state.projectiles[i];
+    if (item.ownerId === ball.id) continue;
     const px = item.x - ball.x, py = item.y - ball.y;
     if (px * px + py * py > radius * radius) continue;
     item.vx = -item.vx; item.vy = -item.vy; item.ownerId = ball.id; item.color = "#4E8A87";
   }
   for (let i = 0; i < state.clones.length; i += 1) {
     const item = state.clones[i];
+    if (item.ownerId === ball.id) continue;
     const px = item.x - ball.x, py = item.y - ball.y;
     if (px * px + py * py > radius * radius) continue;
     item.vx = -item.vx; item.vy = -item.vy; item.ownerId = ball.id;
@@ -797,6 +800,8 @@ export function updateAbilities(ball, opponent, state, deltaTime) {
   if (ball.status.speedBoostTimer === 0) ball.status.speedBoostMultiplier = 1;
   ball.status.knockbackTimer = Math.max(0, ball.status.knockbackTimer - deltaTime);
   ball.status.armorReflectCooldown = Math.max(0, ball.status.armorReflectCooldown - deltaTime);
+  ball.status.phaseTimer = Math.max(0, ball.status.phaseTimer - deltaTime);
+  ball.status.gravityWellTimer = Math.max(0, ball.status.gravityWellTimer - deltaTime);
   ball.status.telegraphTimer = Math.max(0, ball.status.telegraphTimer - deltaTime);
   ball.status.dashTimer = Math.max(0, ball.status.dashTimer - deltaTime);
 
