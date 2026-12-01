@@ -17,10 +17,19 @@ const SHARD_SLOW_DURATION = 0.8;
 const LEECH_ORB_SPEED = 335;
 const LEECH_ORB_RADIUS = 8;
 const LEECH_ORB_LIFETIME = 2.5;
-const TETHER_RANGE = 240;
-const TETHER_BREAK_RANGE = 260;
+const TETHER_RANGE = 185;
+const TETHER_BREAK_RANGE = 205;
+const MAX_ACTIVE_PROJECTILES = 20;
+const MAX_ACTIVE_EFFECTS = 10;
 const TETHER_DURATION = 2;
 const TETHER_TICK = 0.5;
+
+export function addCombatEffect(state, effect) {
+  if (state.effects.length >= MAX_ACTIVE_EFFECTS) {
+    state.effects.splice(0, state.effects.length - MAX_ACTIVE_EFFECTS + 1);
+  }
+  state.effects.push(effect);
+}
 
 const CLONE_RADIUS = 10;
 const CLONE_HP = 15;
@@ -86,13 +95,14 @@ export function applySlow(target, multiplier, duration) {
 }
 
 function updateSlowEffects(ball, dt) {
-  ball.status.slowEffects = ball.status.slowEffects
-    .map((effect) => ({ ...effect, remaining: Math.max(0, effect.remaining - dt) }))
-    .filter((effect) => effect.remaining > 0);
-
-  ball.status.speedMultiplier = ball.status.slowEffects.length
-    ? Math.min(1, ...ball.status.slowEffects.map((effect) => effect.multiplier))
-    : 1;
+  let speedMultiplier = 1;
+  for (let index = ball.status.slowEffects.length - 1; index >= 0; index -= 1) {
+    const effect = ball.status.slowEffects[index];
+    effect.remaining = Math.max(0, effect.remaining - dt);
+    if (effect.remaining <= 0) ball.status.slowEffects.splice(index, 1);
+    else speedMultiplier = Math.min(speedMultiplier, effect.multiplier);
+  }
+  ball.status.speedMultiplier = speedMultiplier;
 }
 
 function beginDash({ ball, opponent }, abilityState) {
@@ -157,33 +167,34 @@ function updateFrostNova(context, abilityState, dt) {
   const { ball, opponent, state } = context;
   const effect = abilityState.effect;
   if (!effect) return;
-
   const previousRadius = effect.radius;
   effect.elapsed = Math.min(effect.duration, effect.elapsed + dt);
   effect.radius = effect.maxRadius * (effect.elapsed / effect.duration);
-  const distance = Math.hypot(opponent.x - ball.x, opponent.y - ball.y);
+  const dx = opponent.x - ball.x;
+  const dy = opponent.y - ball.y;
+  const distanceSquared = dx * dx + dy * dy;
+  const outerReach = effect.radius + opponent.radius;
+  const innerReach = Math.max(0, previousRadius - opponent.radius);
   const waveReachedOpponent =
-    distance - opponent.radius <= effect.radius &&
-    distance + opponent.radius >= previousRadius;
-
+    distanceSquared <= outerReach * outerReach &&
+    distanceSquared >= innerReach * innerReach;
   if (!effect.hit && waveReachedOpponent) {
     effect.hit = true;
     applyDamage(state, ball, opponent, NOVA_DAMAGE);
     applySlow(opponent, NOVA_SLOW_MULTIPLIER, NOVA_SLOW_DURATION);
     updateWinner(state);
   }
-
   if (effect.elapsed >= effect.duration) abilityState.effect = null;
 }
 
 function castIceShard({ ball, opponent, state }) {
+  if (state.projectiles.length >= MAX_ACTIVE_PROJECTILES) return;
   const dx = opponent.x - ball.x;
   const dy = opponent.y - ball.y;
   const distance = Math.hypot(dx, dy);
   const directionX = distance > 0.0001 ? dx / distance : 1;
   const directionY = distance > 0.0001 ? dy / distance : 0;
   const launchDistance = ball.radius + SHARD_RADIUS + 3;
-
   state.projectiles.push({
     id: state.nextProjectileId++,
     type: "shard",
@@ -202,6 +213,7 @@ function castIceShard({ ball, opponent, state }) {
 }
 
 function castSiphonOrb({ ball, opponent, state }) {
+  if (state.projectiles.length >= MAX_ACTIVE_PROJECTILES) return;
   const dx = opponent.x - ball.x;
   const dy = opponent.y - ball.y;
   const distance = Math.hypot(dx, dy);
@@ -216,13 +228,13 @@ function castSiphonOrb({ ball, opponent, state }) {
     vx: directionX * LEECH_ORB_SPEED,
     vy: directionY * LEECH_ORB_SPEED,
     speed: LEECH_ORB_SPEED,
-    turnRate: 6.5,
+    turnRate: 2.2,
     lifetime: LEECH_ORB_LIFETIME,
     radius: LEECH_ORB_RADIUS,
     color: "#A87896",
     outline: "#C59DB4",
-    damage: 7,
-    heal: 7
+    damage: 6,
+    heal: 3
   });
 }
 
@@ -238,25 +250,22 @@ function updateDrainTether(context, abilityState, dt) {
   const { ball, opponent, state } = context;
   const tether = ball.status.tether;
   if (!tether) return;
-
-  const distance = Math.hypot(opponent.x - ball.x, opponent.y - ball.y);
-  if (distance > TETHER_BREAK_RANGE || tether.targetId !== opponent.id) {
+  const dx = opponent.x - ball.x;
+  const dy = opponent.y - ball.y;
+  if (dx * dx + dy * dy > TETHER_BREAK_RANGE * TETHER_BREAK_RANGE ||
+      tether.targetId !== opponent.id) {
     ball.status.tether = null;
     return;
   }
-
   tether.remaining = Math.max(0, tether.remaining - dt);
   if (tether.remaining < 1e-9) tether.remaining = 0;
   tether.tickTimer -= dt;
-
-  // Include the final scheduled pulse at the two-second endpoint.
-  while (tether.tickTimer <= 1e-9) {
-    applyDamage(state, ball, opponent, 3);
-    healBall(ball, 3);
+  while (tether.tickTimer <= 1e-9 && !state.winner) {
+    applyDamage(state, ball, opponent, 2);
+    healBall(ball, 2);
     updateWinner(state);
     tether.tickTimer += TETHER_TICK;
   }
-
   if (tether.remaining <= 0 || state.winner) ball.status.tether = null;
 }
 
@@ -290,6 +299,7 @@ function castMitosis({ ball, state }) {
       vy: Math.sin(launchAngle) * CLONE_SPEED,
       radius: CLONE_RADIUS,
       hp: CLONE_HP,
+      lifeRemaining: 8,
       color: "#C9974A",
       outline: "#E0B977"
     });
@@ -297,16 +307,14 @@ function castMitosis({ ball, state }) {
 }
 
 function castDetonate({ ball, opponent, state }) {
-  const ownedClones = state.clones.filter((clone) => clone.ownerId === ball.id);
-  if (ownedClones.length === 0) {
-    ball.status.speedBoostTimer = 1.5;
-    ball.status.speedBoostMultiplier = 1.5;
-    return;
-  }
-
-  for (const clone of ownedClones) {
-    const distance = Math.hypot(opponent.x - clone.x, opponent.y - clone.y);
-    state.effects.push({
+  let ownedCount = 0;
+  for (let index = state.clones.length - 1; index >= 0; index -= 1) {
+    const clone = state.clones[index];
+    if (clone.ownerId !== ball.id) continue;
+    ownedCount += 1;
+    const dx = opponent.x - clone.x;
+    const dy = opponent.y - clone.y;
+    addCombatEffect(state, {
       type: "detonate",
       x: clone.x,
       y: clone.y,
@@ -315,12 +323,17 @@ function castDetonate({ ball, opponent, state }) {
       duration: 0.22,
       color: "#C9974A"
     });
-    if (distance <= DETONATE_RADIUS + opponent.radius) {
+    const hitRadius = DETONATE_RADIUS + opponent.radius;
+    if (dx * dx + dy * dy <= hitRadius * hitRadius) {
       applyDamage(state, ball, opponent, DETONATE_DAMAGE);
     }
+    state.clones.splice(index, 1);
   }
-
-  state.clones = state.clones.filter((clone) => clone.ownerId !== ball.id);
+  if (ownedCount === 0) {
+    ball.status.speedBoostTimer = 1.5;
+    ball.status.speedBoostMultiplier = 1.5;
+    return;
+  }
   updateWinner(state);
 }
 
@@ -339,20 +352,21 @@ function updateTitanShockwave(context, abilityState, dt) {
   const { ball, opponent, state } = context;
   const effect = abilityState.effect;
   if (!effect) return;
-
   const previousRadius = effect.radius;
   effect.elapsed = Math.min(effect.duration, effect.elapsed + dt);
   effect.radius = effect.maxRadius * (effect.elapsed / effect.duration);
   const dx = opponent.x - ball.x;
   const dy = opponent.y - ball.y;
-  const distance = Math.hypot(dx, dy);
+  const distanceSquared = dx * dx + dy * dy;
+  const outerReach = effect.radius + opponent.radius;
+  const innerReach = Math.max(0, previousRadius - opponent.radius);
   const waveReachedOpponent =
-    distance - opponent.radius <= effect.radius &&
-    distance + opponent.radius >= previousRadius;
-
+    distanceSquared <= outerReach * outerReach &&
+    distanceSquared >= innerReach * innerReach;
   if (!effect.hit && waveReachedOpponent) {
     effect.hit = true;
     applyDamage(state, ball, opponent, TITAN_SHOCKWAVE_DAMAGE);
+    const distance = Math.sqrt(distanceSquared);
     const nx = distance > 0.0001 ? dx / distance : 1;
     const ny = distance > 0.0001 ? dy / distance : 0;
     opponent.vx = nx * TITAN_KNOCKBACK_SPEED;
@@ -361,7 +375,6 @@ function updateTitanShockwave(context, abilityState, dt) {
     opponent.status.knockbackSpeed = TITAN_KNOCKBACK_SPEED;
     updateWinner(state);
   }
-
   if (effect.elapsed >= effect.duration) abilityState.effect = null;
 }
 
@@ -374,7 +387,7 @@ function castIronclad({ ball }) {
     ball.status.radiusBonus += bonus;
     ball.radius = ball.baseRadius + ball.status.radiusBonus;
   }
-  ball.status.contactDamageBonus += 1;
+  ball.status.contactDamageBonus = Math.min(6, ball.status.contactDamageBonus + 1);
   ball.status.shieldHp = 12;
   ball.status.shieldTimer = TITAN_SHIELD_DURATION;
 }
@@ -427,13 +440,17 @@ export const ARCHETYPES = Object.freeze({
     maxHp: 100, radius: 40.8, baseSpeed: 275,
     abilities: Object.freeze([
       Object.freeze({
-        id: "siphon", name: "Siphon Orb", shortName: "SIPHON", cooldown: 3.2,
+        id: "siphon", name: "Siphon Orb", shortName: "SIPHON", cooldown: 4.0,
         onCast: castSiphonOrb, onUpdate: noUpdate
       }),
       Object.freeze({
-        id: "tether", name: "Drain Tether", shortName: "TETHER", cooldown: 6.5,
+        id: "tether", name: "Drain Tether", shortName: "TETHER", cooldown: 7.5,
         isActive: (ball) => Boolean(ball.status.tether),
-        canCast: ({ ball, opponent }) => Math.hypot(opponent.x - ball.x, opponent.y - ball.y) <= TETHER_RANGE,
+        canCast: ({ ball, opponent }) => {
+          const dx = opponent.x - ball.x;
+          const dy = opponent.y - ball.y;
+          return dx * dx + dy * dy <= TETHER_RANGE * TETHER_RANGE;
+        },
         onCast: castDrainTether, onUpdate: updateDrainTether
       })
     ]),
