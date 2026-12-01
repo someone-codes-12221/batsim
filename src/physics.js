@@ -166,7 +166,7 @@ function healWithFeedback(state, ball, amount) {
 
 function makeBall(id, x, y, archetypeId) {
   const archetype = getArchetype(archetypeId);
-  const angle = Math.random() * Math.PI * 2;
+  const launchAngle = Math.random() * Math.PI * 2;
 
   return {
     id,
@@ -174,8 +174,9 @@ function makeBall(id, x, y, archetypeId) {
     name: archetype.name,
     x,
     y,
-    vx: Math.cos(angle) * archetype.baseSpeed,
-    vy: Math.sin(angle) * archetype.baseSpeed,
+    launchAngle,
+    vx: 0,
+    vy: 0,
     radius: archetype.radius,
     baseRadius: archetype.radius,
     hp: archetype.maxHp,
@@ -277,7 +278,8 @@ export function createInitialState(
     koShards: [],
     tierPulseTimer: 0,
     tierPulseTier: 0,
-    audioEvents: [],
+    audioEvents: [{ type: "faceoff-start", id: 0 }],
+    introTimer: 0.5,
     hitStopTimer: 0,
     shakeTimer: 0,
     shakeStrength: 0,
@@ -800,6 +802,18 @@ export function stepSimulation(
   const realDt = Math.max(0, Math.min(Number.isFinite(realDeltaTime) ? realDeltaTime : dt, 0.1));
   if (state.winner) {
     updateKnockoutSequence(state, dt, realDt);
+    return;
+  }
+
+  if (state.introTimer > 0) {
+    state.introTimer = Math.max(0, state.introTimer - dt);
+    if (state.introTimer <= 0) {
+      for (const ball of state.balls) {
+        ball.vx = Math.cos(ball.launchAngle) * ball.baseSpeed;
+        ball.vy = Math.sin(ball.launchAngle) * ball.baseSpeed;
+      }
+      emitAudio(state, "faceoff-launch");
+    }
     return;
   }
 
