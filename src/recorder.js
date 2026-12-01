@@ -50,6 +50,7 @@ export function createMatchRecorder({
   let shouldSave = true;
   let matchNames = ["vanguard", "frost"];
   let hpTrail = [100, 100];
+  const statDisplayCache = new WeakMap();
 
   function drawTrack(x, y, width, height, value, trail, color) {
     const safeValue = Math.max(0, Math.min(100, value));
@@ -64,12 +65,27 @@ export function createMatchRecorder({
     context.fillRect(x, y, width * safeValue / 100, height);
   }
 
-  function drawAbility(ball, archetype, abilityIndex, x, y, width, scaleTier) {
+  function drawAbility(ball, archetype, abilityIndex, x, y, width, timestamp) {
     const definition = archetype.abilities[abilityIndex];
     const abilityState = ball.abilities[abilityIndex];
     if (!definition || !abilityState) return;
 
-    const stat = getAbilityHudStat(ball.archetypeId, definition.id, scaleTier);
+    const stat = getAbilityHudStat(ball.archetypeId, definition.id, ball.abilityStats);
+    let fighterCache = statDisplayCache.get(ball);
+    if (!fighterCache) {
+      fighterCache = new Map();
+      statDisplayCache.set(ball, fighterCache);
+    }
+    let statEntry = fighterCache.get(definition.id);
+    if (!statEntry) {
+      statEntry = { value: stat, changedAt: -Infinity };
+      fighterCache.set(definition.id, statEntry);
+    } else if (statEntry.value !== stat) {
+      statEntry.value = stat;
+      statEntry.changedAt = timestamp;
+    }
+    const pulseAge = timestamp - statEntry.changedAt;
+    const pulsing = pulseAge >= 0 && pulseAge < 250;
     const label = (definition.shortName || definition.name).toUpperCase();
     const detail = stat ? label + "  ·  " + stat : label;
     const remaining = Math.max(0, abilityState.cooldownRemaining || 0);
@@ -78,9 +94,11 @@ export function createMatchRecorder({
     ));
 
     context.textAlign = "left";
-    context.fillStyle = "#AAB2BE";
+    context.globalAlpha = pulsing ? 1 : 0.94;
+    context.fillStyle = pulsing ? "#E5E7EB" : "#AAB2BE";
     context.font = "600 9px " + MONO_FONT;
     context.fillText(detail, x, y);
+    context.globalAlpha = 1;
     context.textAlign = "right";
     context.fillStyle = remaining <= 0 ? "#91A995" : MUTED_COLOR;
     context.font = "9px " + MONO_FONT;
@@ -91,7 +109,7 @@ export function createMatchRecorder({
     context.fillRect(x, y + 7, width * progress / 100, 3);
   }
 
-  function drawFighter(ball, index, state, deltaTime) {
+  function drawFighter(ball, index, state, deltaTime, timestamp) {
     const archetype = getArchetype(ball.archetypeId);
     const x = index === 0 ? 22 : 278;
     const width = 240;
@@ -126,8 +144,8 @@ export function createMatchRecorder({
 
     const abilityX = x + 12;
     const abilityWidth = width - 24;
-    drawAbility(ball, archetype, 0, abilityX, y + 61, abilityWidth, state.scaleTier);
-    drawAbility(ball, archetype, 1, abilityX, y + 94, abilityWidth, state.scaleTier);
+    drawAbility(ball, archetype, 0, abilityX, y + 61, abilityWidth, timestamp);
+    drawAbility(ball, archetype, 1, abilityX, y + 94, abilityWidth, timestamp);
   }
 
   function drawFrame(timestamp = performance.now()) {
@@ -178,8 +196,8 @@ export function createMatchRecorder({
     context.font = "700 16px " + MONO_FONT;
     context.fillText(formatTime(state.elapsed), 516, 86);
 
-    drawFighter(state.balls[0], 0, state, deltaTime);
-    drawFighter(state.balls[1], 1, state, deltaTime);
+    drawFighter(state.balls[0], 0, state, deltaTime, timestamp);
+    drawFighter(state.balls[1], 1, state, deltaTime, timestamp);
 
     context.fillStyle = BORDER_COLOR;
     context.fillRect(0, 200, VIDEO_WIDTH, 1);
