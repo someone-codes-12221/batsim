@@ -6,8 +6,8 @@
     <meta name="theme-color" content="#0D0E11" />
     <meta name="description" content="A minimalist, zero-gravity ball fighting simulation." />
     <title>BATSIM — Zero-G Arena</title>
-    <link rel="stylesheet" href="./style.css?v=8" />
-    <script type="module" src="./src/main.js?v=12"></script>
+    <link rel="stylesheet" href="./style.css?v=9" />
+    <script type="module" src="./src/main.js?v=13"></script>
   </head>
   <body>
     <div class="app-shell">
@@ -37,8 +37,12 @@
               </span>
               <span class="fighter-hp"><span id="hpOne">100</span> HP</span>
             </div>
-            <div class="health-track" role="progressbar" aria-label="Player 1 health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" id="barOneTrack">
-              <div class="health-fill" id="barOne"></div>
+            <div class="health-meter">
+              <div class="health-track" role="progressbar" aria-label="Player 1 health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" id="barOneTrack">
+                <div class="health-trail" id="barOneTrail"></div>
+                <div class="health-fill" id="barOne"></div>
+              </div>
+              <span class="hp-delta" id="hpDeltaOne" aria-hidden="true"></span>
             </div>
             <div class="ability-cooldowns" id="abilitiesOne" aria-label="Player 1 ability cooldowns"></div>
           </article>
@@ -51,8 +55,12 @@
               </span>
               <span class="fighter-hp"><span id="hpTwo">100</span> HP</span>
             </div>
-            <div class="health-track" role="progressbar" aria-label="Player 2 health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" id="barTwoTrack">
-              <div class="health-fill" id="barTwo"></div>
+            <div class="health-meter">
+              <div class="health-track" role="progressbar" aria-label="Player 2 health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" id="barTwoTrack">
+                <div class="health-trail" id="barTwoTrail"></div>
+                <div class="health-fill" id="barTwo"></div>
+              </div>
+              <span class="hp-delta" id="hpDeltaTwo" aria-hidden="true"></span>
             </div>
             <div class="ability-cooldowns" id="abilitiesTwo" aria-label="Player 2 ability cooldowns"></div>
           </article>
