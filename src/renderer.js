@@ -138,10 +138,56 @@ function drawTelegraphPulse(context, ball) {
   context.stroke();
 }
 
+function drawTrails(context, state) {
+  for (const ball of state.balls) {
+    const trail = ball.status.trail;
+    const count = trail.length;
+    for (let i = 0; i < count; i += 1) {
+      const point = trail[i];
+      const progress = (i + 1) / (count + 1);
+      const radius = ball.radius * (0.28 + progress * 0.52);
+      context.beginPath();
+      context.arc(point.x, point.y, radius, 0, TAU);
+      context.globalAlpha = 0.035 + progress * 0.13;
+      context.fillStyle = ball.color;
+      context.fill();
+    }
+  }
+  context.globalAlpha = 1;
+}
+
+function drawImpactParticles(context, state) {
+  for (const particle of state.particles) {
+    const alpha = Math.max(0, particle.life / particle.maxLife);
+    context.globalAlpha = alpha * 0.82;
+    context.fillStyle = particle.color;
+    if (particle.shape === "square") {
+      context.fillRect(particle.x - particle.size / 2, particle.y - particle.size / 2, particle.size, particle.size);
+    } else {
+      context.beginPath();
+      context.arc(particle.x, particle.y, particle.size / 2, 0, TAU);
+      context.fill();
+    }
+  }
+  context.globalAlpha = 1;
+}
+
+function drawFloatingText(context, state) {
+  context.font = "600 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  for (const item of state.floatingTexts) {
+    context.globalAlpha = Math.max(0, item.life / item.maxLife);
+    context.fillStyle = item.color;
+    context.fillText(item.text, item.x, item.y);
+  }
+  context.globalAlpha = 1;
+}
+
 function drawBall(context, ball) {
   context.beginPath();
   context.arc(ball.x, ball.y, ball.radius, 0, TAU);
-  context.fillStyle = ball.color;
+  context.fillStyle = ball.status.hitFlashTimer > 0 ? "#E5E7EB" : ball.color;
   context.globalAlpha = 1;
   context.fill();
 
@@ -176,12 +222,23 @@ export function renderArena(context, state) {
   context.fillStyle = ARENA_COLOR;
   context.fillRect(0, 0, state.width, state.height);
 
+  if (state.shakeTimer > 0 && state.shakeStrength > 0) {
+    const phase = (0.18 - state.shakeTimer) * 92;
+    const offsetX = Math.sin(phase * 1.7) * state.shakeStrength;
+    const offsetY = Math.cos(phase * 2.1) * state.shakeStrength * 0.72;
+    context.translate(offsetX, offsetY);
+  }
+
+  drawTrails(context, state);
+  drawImpactParticles(context, state);
   drawAbilityEffects(context, state);
   drawTethers(context, state);
   drawProjectiles(context, state);
   drawClones(context, state);
   for (const ball of state.balls) drawBall(context, ball);
+  drawFloatingText(context, state);
 
+  context.setTransform(1, 0, 0, 1, 0, 0);
   context.globalAlpha = 1;
   context.setLineDash([]);
 }
