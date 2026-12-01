@@ -246,6 +246,7 @@ function updateDrainTether(context, abilityState, dt) {
   }
 
   tether.remaining = Math.max(0, tether.remaining - dt);
+  if (tether.remaining < 1e-9) tether.remaining = 0;
   tether.tickTimer -= dt;
 
   // Include the final scheduled pulse at the two-second endpoint.
