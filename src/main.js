@@ -2,9 +2,9 @@ import {
   FIXED_STEP,
   createInitialState,
   stepSimulation
-} from "./physics.js?v=20";
-import { createHudCache, renderArena, renderHud } from "./renderer.js?v=17";
-import { ARCHETYPES, getAbilityHudStat, getArchetype } from "./abilities.js?v=9";
+} from "./physics.js?v=21";
+import { createHudCache, renderArena, renderHud } from "./renderer.js?v=18";
+import { ARCHETYPES, getAbilityHudStat, getArchetype } from "./abilities.js?v=10";
 import { createAudioController, getAudioStream } from "./audio.js?v=6";
 import { createMatchRecorder } from "./recorder.js?v=2";
 
