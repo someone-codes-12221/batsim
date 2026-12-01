@@ -73,6 +73,7 @@ function beginKnockout(state, defeated) {
   state.winnerColor = victor?.color ?? "#C9CDD4";
   state.winner = victor ? "PLAYER 0" + victor.id + " WINS" : "DRAW";
   state.koSlowRemaining = KO_SLOW_DURATION;
+  state.koJustStarted = true;
   state.koOverlayReady = false;
   state.koShards.length = 0;
 
@@ -248,6 +249,7 @@ export function createInitialState(
     arenaBounds: { left: 0, top: 0, right: width, bottom: height },
     damageMultiplier: 1,
     koStarted: false,
+    koJustStarted: false,
     knockedOutId: null,
     koSlowRemaining: 0,
     koOverlayReady: false,
@@ -630,6 +632,10 @@ function updateClones(state, dt, width, height) {
 
 function updateKnockoutSequence(state, simulationDelta, realDelta) {
   if (!state.koStarted || state.koOverlayReady) return;
+  if (state.koJustStarted) {
+    state.koJustStarted = false;
+    return;
+  }
   const shardDelta = simulationDelta * KO_SLOW_MOTION;
   for (let index = state.koShards.length - 1; index >= 0; index -= 1) {
     const shard = state.koShards[index];
