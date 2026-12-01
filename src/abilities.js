@@ -535,18 +535,25 @@ export function getArchetype(archetypeId) {
   return ARCHETYPES[archetypeId] ?? ARCHETYPES.vanguard;
 }
 
-// Small, renderer-friendly metadata for the five existing fighter silhouettes.
-// Keep geometry counts bounded so these details stay cheap to draw each frame.
+// Frozen, allocation-free metadata for the five existing fighter silhouettes.
+const FIGHTER_VISUAL_PROFILES = Object.freeze({
+  vanguard: Object.freeze({ accessory: "directional-visor", shieldBrackets: 4 }),
+  frost: Object.freeze({ accessory: "orbiting-shards", orbitingShards: 3 }),
+  leech: Object.freeze({ accessory: "crescent-fangs", fangs: 2 }),
+  splitter: Object.freeze([
+    Object.freeze({ accessory: "nucleus-dots", nucleusDots: 2 }),
+    Object.freeze({ accessory: "nucleus-dots", nucleusDots: 3 }),
+    Object.freeze({ accessory: "nucleus-dots", nucleusDots: 4 }),
+    Object.freeze({ accessory: "nucleus-dots", nucleusDots: 5 })
+  ]),
+  titan: Object.freeze({ accessory: "segmented-plates", armorPlates: 4 })
+});
+
 export function getFighterVisualProfile(archetypeId, scaleTier = 0) {
+  const profile = FIGHTER_VISUAL_PROFILES[archetypeId] ?? FIGHTER_VISUAL_PROFILES.vanguard;
+  if (archetypeId !== "splitter") return profile;
   const tier = Math.max(0, Math.min(MAX_SCALE_TIER, scaleTier));
-  const profiles = {
-    vanguard: { accessory: "directional-visor", shieldBrackets: 4 },
-    frost: { accessory: "orbiting-shards", orbitingShards: 3 },
-    leech: { accessory: "crescent-fangs", fangs: 2 },
-    splitter: { accessory: "nucleus-dots", nucleusDots: 2 + tier },
-    titan: { accessory: "segmented-plates", armorPlates: 4 }
-  };
-  return profiles[archetypeId] ?? profiles.vanguard;
+  return profile[tier];
 }
 
 export function createAbilityStates(archetype) {
