@@ -684,13 +684,29 @@ function drawReaperAccessory(context, ball, state) {
   const angle = state.elapsed * 0.68 + 0.38;
   const x = ball.x + Math.cos(angle) * (ball.radius + 7 + outward);
   const y = ball.y + Math.sin(angle) * (ball.radius + 7 + outward);
-  drawRotatedCrescent(context, x, y, angle + 0.6);
-  context.strokeStyle = "#5F292F";
-  context.lineWidth = 4.5;
-  context.stroke();
+  context.save();
+  context.translate(x, y);
+  context.rotate(angle + 0.6);
+  context.beginPath();
+  context.moveTo(-11, -16);
+  context.quadraticCurveTo(10, -25, 20, -5);
+  context.quadraticCurveTo(25, 10, 9, 19);
+  context.quadraticCurveTo(14, 5, 8, -2);
+  context.quadraticCurveTo(2, -9, -11, -16);
+  context.closePath();
+  context.fillStyle = "#5F292F";
   context.strokeStyle = "#B66A70";
-  context.lineWidth = 1.25;
+  context.lineWidth = 1.4;
+  context.fill();
   context.stroke();
+  context.beginPath();
+  context.moveTo(-7, -13);
+  context.quadraticCurveTo(10, -18, 16, -5);
+  context.strokeStyle = "#D09A9D";
+  context.globalAlpha = 0.62;
+  context.lineWidth = 1;
+  context.stroke();
+  context.restore();
 }
 
 function drawFuryAccessory(context, ball, state) {
@@ -713,7 +729,11 @@ function drawFuryAccessory(context, ball, state) {
 }
 
 function drawVectorAccessory(context, ball, opponent) {
-  const angle = Math.atan2(opponent.y - ball.y, opponent.x - ball.x);
+  const targetAngle = Math.atan2(opponent.y - ball.y, opponent.x - ball.x);
+  let angle = Number.isFinite(ball.vectorAccessoryAngle) ? ball.vectorAccessoryAngle : targetAngle;
+  const difference = ((targetAngle - angle + Math.PI * 3) % TAU) - Math.PI;
+  angle += difference * 0.2;
+  ball.vectorAccessoryAngle = angle;
   const boost = ball.castPulseType === "ricochet-bolt" || ball.castPulseType === "recoil-dash"
     ? 4 * Math.min(1, ball.castPulseTimer / 0.2) : 0;
   context.save();
