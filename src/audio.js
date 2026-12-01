@@ -171,6 +171,38 @@ export function createAudioController() {
       case "vortex-hum":
         tone({ frequency: 92, endFrequency: 58, duration: 0.26, type: "sine", volume: 0.19, filter: 280 });
         break;
+      case "reaper-slice":
+        tone({ frequency: 1080, endFrequency: 280, duration: 0.13, type: "sawtooth", volume: 0.12, filter: 2500 });
+        break;
+      case "reaper-execute":
+        tone({ frequency: 620, endFrequency: 145, duration: 0.2, type: "triangle", volume: 0.18, filter: 1350 });
+        break;
+      case "fury-slam":
+        tone({ frequency: 92, endFrequency: 38, duration: 0.28, type: "triangle", volume: 0.25, filter: 360 });
+        break;
+      case "fury-boil":
+        tone({ frequency: 138, endFrequency: 62, duration: 0.2, type: "sawtooth", volume: 0.12, filter: 520 });
+        break;
+      case "vector-fire":
+        tone({ frequency: 920, endFrequency: 650, duration: 0.075, type: "sine", volume: 0.12, filter: 2600 });
+        break;
+      case "vector-recoil":
+        tone({ frequency: 640, endFrequency: 310, duration: 0.1, type: "triangle", volume: 0.13, filter: 1800 });
+        break;
+      case "vector-bounce": {
+        const bouncePitch = 720 + Math.min(7, event.bounces || 0) * 105;
+        tone({ frequency: bouncePitch, endFrequency: bouncePitch * 0.82, duration: 0.075, type: "sine", volume: 0.12, filter: 2800 });
+        break;
+      }
+      case "vector-hit":
+        tone({ frequency: 1120, endFrequency: 720, duration: 0.065, type: "sine", volume: 0.1, filter: 2900 });
+        break;
+      case "pyre-crackle":
+        tone({ frequency: 420, endFrequency: 175, duration: 0.055, type: "triangle", volume: 0.075, filter: 900 });
+        break;
+      case "pyre-flare":
+        tone({ frequency: 240, endFrequency: 82, duration: 0.18, type: "triangle", volume: 0.16, filter: 850 });
+        break;
       case "ko":
         tone({ frequency: 72, endFrequency: 28, duration: 0.42, type: "sine", volume: 0.3, filter: 180 });
         break;
