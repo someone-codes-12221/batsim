@@ -636,7 +636,9 @@ function updateKnockoutSequence(state, simulationDelta, realDelta) {
     state.koJustStarted = false;
     return;
   }
-  const shardDelta = simulationDelta * KO_SLOW_MOTION;
+  // KO slow motion is a fixed real-time 0.25x, independent of the selected
+  // match speed (which may itself be 0.5x, 1.5x or 2x).
+  const shardDelta = realDelta * KO_SLOW_MOTION;
   for (let index = state.koShards.length - 1; index >= 0; index -= 1) {
     const shard = state.koShards[index];
     shard.life = Math.max(0, shard.life - realDelta);
