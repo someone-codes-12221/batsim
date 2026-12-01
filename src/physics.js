@@ -384,6 +384,7 @@ function updateClones(state, dt, width, height) {
       }
 
       clone.primeTimer = Math.max(0, (clone.primeTimer ?? 0) - dt);
+      if (clone.primeTimer < 1e-9) clone.primeTimer = 0;
       clone.x += clone.vx * dt;
       clone.y += clone.vy * dt;
       clone.x = Math.max(clone.radius, Math.min(width - clone.radius, clone.x));
