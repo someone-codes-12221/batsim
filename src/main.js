@@ -5,7 +5,8 @@ import {
 } from "./physics.js?v=18";
 import { createHudCache, renderArena, renderHud } from "./renderer.js?v=15";
 import { ARCHETYPES, getAbilityHudStat, getArchetype } from "./abilities.js?v=8";
-import { createAudioController } from "./audio.js?v=3";
+import { createAudioController, getAudioStream } from "./audio.js?v=4";
+import { createMatchRecorder } from "./recorder.js?v=1";
 
 const canvas = document.querySelector("#arena");
 const context = canvas?.getContext("2d");
@@ -39,6 +40,7 @@ const elements = {
   rematchButton: document.querySelector("#rematchButton"),
   randomButton: document.querySelector("#randomButton"),
   fightersButton: document.querySelector("#fightersButton"),
+  recordButton: document.querySelector("#recordButton"),
   victoryOverlay: document.querySelector("#victoryOverlay"),
   victoryTitle: document.querySelector("#victoryTitle"),
   victoryDuration: document.querySelector("#victoryDuration"),
@@ -89,6 +91,60 @@ let previousFrameTime = 0;
 let hudCache = null;
 let statLabelsTier = -1;
 elements.abilityBars = [];
+
+let koRecordStopTimer = null;
+let koRecordingHandled = false;
+
+function clearKoRecordStopTimer() {
+  if (koRecordStopTimer !== null) {
+    window.clearTimeout(koRecordStopTimer);
+    koRecordStopTimer = null;
+  }
+}
+
+const recorder = createMatchRecorder({
+  arenaCanvas: canvas,
+  getState: () => state,
+  getAudioStream,
+  getArchetype,
+  getAbilityHudStat,
+  onStateChange: (recording) => {
+    elements.recordButton.classList.toggle("is-recording", recording);
+    elements.recordButton.setAttribute("aria-pressed", String(recording));
+    elements.recordButton.setAttribute(
+      "aria-label",
+      recording ? "Stop and save match recording" : "Start match recording"
+    );
+    elements.recordButton.title = recording ? "Recording match — click to save now" : "Record match";
+    if (!recording) clearKoRecordStopTimer();
+  },
+  onError: (message) => {
+    elements.recordButton.title = message || "Match recording could not start";
+  }
+});
+
+function scheduleKoRecordingStop() {
+  if (!recorder.isRecording || koRecordingHandled || !state.koOverlayReady) return;
+  koRecordingHandled = true;
+  clearKoRecordStopTimer();
+  koRecordStopTimer = window.setTimeout(() => {
+    koRecordStopTimer = null;
+    if (recorder.isRecording) recorder.stop({ save: true });
+  }, 1500);
+}
+
+function toggleRecording() {
+  if (recorder.isRecording) {
+    clearKoRecordStopTimer();
+    recorder.stop({ save: true });
+    return;
+  }
+
+  audio.unlock();
+  koRecordingHandled = false;
+  const started = recorder.start();
+  if (started && state.koOverlayReady) scheduleKoRecordingStop();
+}
 
 function buildAbilityBars() {
   elements.abilitiesOne.replaceChildren();
@@ -290,6 +346,13 @@ function updateVictoryOverlay() {
 }
 
 function startFight() {
+  // A running match being reset ends its current recording cleanly. A recording
+  // armed from the pre-fight screen is allowed to continue into the new match.
+  if (gameStarted && recorder.isRecording) {
+    clearKoRecordStopTimer();
+    recorder.stop({ save: true });
+  }
+  koRecordingHandled = false;
   audio.unlock();
   for (const delta of [elements.hpDeltaOne, elements.hpDeltaTwo]) {
     delta.textContent = "";
@@ -324,6 +387,10 @@ function randomMatch() {
 }
 
 function openSelector() {
+  if (gameStarted && recorder.isRecording) {
+    clearKoRecordStopTimer();
+    recorder.stop({ save: true });
+  }
   selectorWasRunning = gameStarted;
   selectorWasPaused = paused;
   if (state) {
@@ -392,6 +459,7 @@ elements.pauseButton.addEventListener("click", togglePause);
 elements.rematchButton.addEventListener("click", startFight);
 elements.randomButton.addEventListener("click", randomMatch);
 elements.fightersButton.addEventListener("click", openSelector);
+elements.recordButton.addEventListener("click", toggleRecording);
 elements.victoryRematchButton.addEventListener("click", startFight);
 elements.victoryRandomButton.addEventListener("click", randomMatch);
 elements.victoryFightersButton.addEventListener("click", openSelector);
@@ -456,6 +524,7 @@ function animate(timestamp) {
   state.audioEvents.length = 0;
 
   draw();
+  scheduleKoRecordingStop();
   requestAnimationFrame(animate);
 }
 
