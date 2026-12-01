@@ -357,6 +357,15 @@ function updateClones(state, dt, width, height) {
 
     if (Math.hypot(target.x - clone.x, target.y - clone.y) <= target.radius + clone.radius) {
       applyDamage(state, owner, target, CLONE_CONTACT_DAMAGE);
+      state.effects.push({
+        type: "clone-burst",
+        x: clone.x,
+        y: clone.y,
+        radius: 22,
+        elapsed: 0,
+        duration: 0.16,
+        color: "#C9974A"
+      });
       updateCombatWinner(state);
       continue;
     }
