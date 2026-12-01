@@ -252,7 +252,7 @@ function drawImpactDecals(context, state) {
   for (const decal of state.impactDecals) {
     const fade = decal.type === "scratch"
       ? Math.min(1, decal.life / 3)
-      : Math.min(1, decal.life / 0.24);
+      : Math.max(0, decal.life / Math.max(0.001, decal.maxLife));
     context.save();
     context.translate(decal.x, decal.y);
     context.rotate(decal.angle);
