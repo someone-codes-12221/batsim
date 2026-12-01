@@ -875,12 +875,12 @@ function updateBloodBoil({ ball, opponent, state }, abilityState, dt) {
   const inner = Math.max(0, previousRadius - opponent.radius);
   if (!effect.hit && distanceSquared <= outer * outer && distanceSquared >= inner * inner) {
     effect.hit = true;
-    const multiplier = 1 + Math.max(0, 1 - ball.hp / ball.maxHp);
-    applyDamage(state, ball, opponent, ball.abilityStats.boilDamage * multiplier);
-    if (opponent.status.phaseTimer <= 0) {
+    if (opponent.status.phaseTimer <= 0 && opponent.hp > 0) {
+      const multiplier = 1 + Math.max(0, 1 - ball.hp / ball.maxHp);
+      applyDamage(state, ball, opponent, ball.abilityStats.boilDamage * multiplier);
       upgradeAbilityStats(state, ball, [{ key: "boilDamage", amount: 2, cap: 18 }], "+2 BOIL DMG");
+      updateWinner(state);
     }
-    updateWinner(state);
   }
   if (effect.elapsed >= effect.duration) abilityState.effect = null;
 }
