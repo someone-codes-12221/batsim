@@ -1165,7 +1165,10 @@ function updateTransientVisuals(state, dt, realDt = dt) {
     p.vy *= drag;
 
     if (p.homeId) {
-      const home = state.balls.find((ball) => ball.id === p.homeId);
+      let home = null;
+      for (let index = 0; index < state.balls.length; index += 1) {
+        if (state.balls[index].id === p.homeId) { home = state.balls[index]; break; }
+      }
       if (home) {
         const dx = home.x - p.x, dy = home.y - p.y;
         const distance = Math.hypot(dx, dy) || 1;
