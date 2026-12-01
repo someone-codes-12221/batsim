@@ -143,6 +143,7 @@ function spawnImpactParticles(state, x, y, color = "#C9CDD4", count = 8, force =
 }
 
 function spawnIceFlake(state, x, y, color) {
+  if (state.particles.length >= MAX_IMPACT_PARTICLES) return;
   const particle = acquireParticle(state);
   Object.assign(particle, {
     x, y, vx: (Math.random() - 0.5) * 22, vy: 8 + Math.random() * 18,
@@ -935,7 +936,7 @@ function updateKnockoutSequence(state, simulationDelta, realDelta) {
     state.koOverlayReady = true;
     state.koShards.length = 0;
   }
-  updateTransientVisuals(state, shardDelta);
+  updateTransientVisuals(state, shardDelta, realDelta);
 }
 
 function updateEffects(state, dt) {
@@ -1107,16 +1108,72 @@ export function stepSimulation(
   updateTransientVisuals(state, dt);
 }
 
-function updateTransientVisuals(state, dt) {
+function updateTransientVisuals(state, dt, realDt = dt) {
   for (let i = state.particles.length - 1; i >= 0; i -= 1) {
     const p = state.particles[i];
-    p.life -= dt; p.vx *= 0.9; p.vy *= 0.9;
-    p.x += p.vx * dt; p.y += p.vy * dt;
-    if (p.life <= 0) state.particles.splice(i, 1);
+    p.life -= dt;
+    p.age = (p.age || 0) + dt;
+    const drag = Math.pow(p.drag || 0.95, dt * 60);
+    p.vx *= drag;
+    p.vy *= drag;
+
+    if (p.homeId) {
+      const home = state.balls.find((ball) => ball.id === p.homeId);
+      if (home) {
+        const dx = home.x - p.x, dy = home.y - p.y;
+        const distance = Math.hypot(dx, dy) || 1;
+        p.vx += dx / distance * 190 * dt;
+        p.vy += dy / distance * 190 * dt;
+      }
+    }
+    if (p.shape === "electric") {
+      p.vx += Math.sin(p.age * 83 + p.rotation) * p.jitter * 7 * dt;
+      p.vy += Math.cos(p.age * 71 + p.rotation * 1.7) * p.jitter * 7 * dt;
+    }
+
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.rotation += (p.spin || 0) * dt;
+
+    if (p.shape === "ice" && p.life > 0) {
+      p.flakeTimer -= dt;
+      if (p.flakeTimer <= 0) {
+        spawnIceFlake(state, p.x, p.y, "#E5E7EB");
+        p.flakeTimer = 0.07;
+      }
+    } else if (p.shape === "bubble") {
+      const progress = 1 - p.life / p.maxLife;
+      p.size = p.baseSize + progress * 7;
+    }
+
+    if (p.life <= 0) {
+      state.particles.splice(i, 1);
+      recycleParticle(state, p);
+    }
   }
+
+  for (let i = state.impactDecals.length - 1; i >= 0; i -= 1) {
+    const decal = state.impactDecals[i];
+    decal.life -= realDt;
+    if (decal.life <= 0) {
+      state.impactDecals.splice(i, 1);
+      if (state.decalPool.length < MAX_DECAL_POOL) state.decalPool.push(decal);
+    }
+  }
+
   for (let i = state.floatingTexts.length - 1; i >= 0; i -= 1) {
     const item = state.floatingTexts[i];
-    item.life -= dt; item.y -= 22 * dt;
+    item.life -= dt;
+    const progress = 1 - item.life / item.maxLife;
+    item.x += (item.vx || 0) * dt +
+      Math.sin((item.curvePhase || 0) + progress * 4) * (item.curve || 0) * dt * 0.22;
+    item.y += (item.vy ?? -22) * dt;
+    item.vx = (item.vx || 0) * Math.pow(0.94, dt * 60);
     if (item.life <= 0) state.floatingTexts.splice(i, 1);
   }
+
+  state.vignetteTimer = Math.max(0, (state.vignetteTimer || 0) - realDt);
+  if (state.vignetteTimer <= 0) state.vignetteStrength = 0;
+  state.cameraPunchTimer = Math.max(0, (state.cameraPunchTimer || 0) - realDt);
+  state.bannerTimer = Math.max(0, (state.bannerTimer || 0) - realDt);
 }
