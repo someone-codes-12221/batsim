@@ -1,4 +1,4 @@
-import { startRecordingAudio, stopRecordingAudio } from "./audio.js?v=5";
+import { startRecordingAudio, stopRecordingAudio } from "./audio.js?v=6";
 
 const VIDEO_WIDTH = 540;
 const VIDEO_HEIGHT = 960;
@@ -95,7 +95,7 @@ export function createMatchRecorder({
     const archetype = getArchetype(ball.archetypeId);
     const x = index === 0 ? 22 : 278;
     const width = 240;
-    const y = 68;
+    const y = 90;
     const hpPercent = Math.max(0, Math.min(100, ball.hp / Math.max(1, ball.maxHp) * 100));
 
     if (hpPercent >= hpTrail[index]) {
@@ -105,10 +105,10 @@ export function createMatchRecorder({
     }
 
     context.fillStyle = PANEL_COLOR;
-    context.fillRect(x, y, width, 124);
+    context.fillRect(x, y, width, 104);
     context.strokeStyle = BORDER_COLOR;
     context.lineWidth = 1;
-    context.strokeRect(x + 0.5, y + 0.5, width - 1, 123);
+    context.strokeRect(x + 0.5, y + 0.5, width - 1, 103);
 
     context.fillStyle = archetype.color;
     context.fillRect(x + 12, y + 13, 3, 13);
@@ -141,14 +141,37 @@ export function createMatchRecorder({
     context.fillStyle = PAGE_COLOR;
     context.fillRect(0, 0, VIDEO_WIDTH, VIDEO_HEIGHT);
 
-    context.textAlign = "left";
+    const first = state.balls[0];
+    const second = state.balls[1];
+    const firstArchetype = getArchetype(first.archetypeId);
+    const secondArchetype = getArchetype(second.archetypeId);
+    context.textAlign = "center";
     context.textBaseline = "alphabetic";
+    context.font = "800 26px " + MONO_FONT;
+    const firstLabel = first.name.toUpperCase();
+    const secondLabel = second.name.toUpperCase();
+    const vsLabel = "VS";
+    const firstWidth = context.measureText(firstLabel).width;
+    const vsWidth = context.measureText(vsLabel).width;
+    const secondWidth = context.measureText(secondLabel).width;
+    const gap = 13;
+    const totalWidth = firstWidth + vsWidth + secondWidth + gap * 2;
+    let titleX = (VIDEO_WIDTH - totalWidth) * 0.5;
+    context.textAlign = "left";
+    context.fillStyle = firstArchetype.color;
+    context.fillText(firstLabel, titleX, 48);
+    titleX += firstWidth + gap;
+    context.fillStyle = "#6B7280";
+    context.fillText(vsLabel, titleX, 48);
+    titleX += vsWidth + gap;
+    context.fillStyle = secondArchetype.color;
+    context.fillText(secondLabel, titleX, 48);
+
+    context.fillStyle = "#262932";
+    context.fillRect(0, 72, VIDEO_WIDTH, 1);
+    const introProgress = Math.max(0, Math.min(1, 1 - (state.introTimer || 0) / 0.5));
     context.fillStyle = "#E5E7EB";
-    context.font = "800 18px " + MONO_FONT;
-    context.fillText("SPHEREWARS", 24, 30);
-    context.fillStyle = MUTED_COLOR;
-    context.font = "8px " + MONO_FONT;
-    context.fillText("ZERO-G ARENA  /  MATCH CAPTURE", 25, 46);
+    context.fillRect(0, 72, VIDEO_WIDTH * introProgress, 1);
 
     context.textAlign = "right";
     context.fillStyle = "#E2E5EA";
