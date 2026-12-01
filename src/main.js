@@ -53,7 +53,16 @@ const elements = {
   ]
 };
 
-if (!canvas || !context || Object.values(elements).some((element) => !element)) {
+const missingAbilityBarElement = elements.abilityBars.some((bar) =>
+  !bar.container || !bar.fill || !bar.track || !bar.time
+);
+
+if (
+  !canvas ||
+  !context ||
+  Object.values(elements).some((element) => !element) ||
+  missingAbilityBarElement
+) {
   throw new Error("BATSIM could not initialize: a required page element is missing.");
 }
 
