@@ -1,4 +1,4 @@
-import { getArchetype, getFighterVisualProfile } from "./abilities.js?v=9";
+import { getArchetype, getFighterVisualProfile } from "./abilities.js?v=10";
 
 const ARENA_COLOR = "#14161B";
 const TEXT_COLOR = "#F0F1F3";
@@ -27,7 +27,9 @@ function drawAbilityEffects(context, state) {
       if (!effect || effect.radius <= 0) continue;
       const progress = Math.min(1, effect.elapsed / Math.max(0.001, effect.duration));
       if (effect.type === "titan-shockwave") {
-        drawShockwaveRings(context, ball.x, ball.y, effect.radius, progress, "#B9C0CA", 1.05);
+        drawShockwaveRings(context, ball.x, ball.y, effect.radius, progress, "#B9C0CA", effect.magnitude || 1);
+      } else if (effect.type === "nova") {
+        drawShockwaveRings(context, ball.x, ball.y, effect.radius, progress, "#D6E2EB", 0.9);
       } else {
         context.beginPath();
         context.arc(ball.x, ball.y, effect.radius, 0, TAU);
@@ -73,7 +75,7 @@ function drawAbilityEffects(context, state) {
     }
     if (effect.type === "detonate") {
       const radius = effect.radius * (0.35 + progress * 0.65);
-      drawShockwaveRings(context, effect.x, effect.y, radius, progress, "#C8C4B8", 0.95);
+      drawShockwaveRings(context, effect.x, effect.y, radius, progress, "#C8C4B8", effect.magnitude || 0.95);
       continue;
     }
     const radius = effect.radius * Math.min(1, 0.35 + progress * 0.65);
