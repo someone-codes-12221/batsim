@@ -158,7 +158,14 @@ function queueShieldText(state, target, amount, sign = "-") {
 
 export function applyDamage(state, attacker, target, rawDamage, damageType = "ability") {
   if (state.winner || target.hp <= 0 || rawDamage <= 0) return 0;
-  if (target.status.phaseTimer > 0 && (damageType === "contact" || damageType === "projectile")) return 0;
+  if (target.status.phaseTimer > 0 && damageType !== "shield") {
+    if (target.archetypeId === "phantom") {
+      upgradeAbilityStats(state, target, [
+        { key: "phaseDuration", amount: 0.15, cap: 2.25 }
+      ], "+0.15s PHASE");
+    }
+    return 0;
+  }
 
   // The match-level multiplier affects all damage paths, including abilities that
   // apply damage directly instead of going through the physics contact helper.
@@ -288,8 +295,8 @@ function updateFrostNova(context, abilityState, dt) {
   if (!effect.hit && waveReachedOpponent) {
     effect.hit = true;
     applyDamage(state, ball, opponent, NOVA_DAMAGE);
-    applySlow(opponent, NOVA_SLOW_MULTIPLIER, NOVA_SLOW_DURATION);
     if (opponent.status.phaseTimer <= 0) {
+      applySlow(opponent, NOVA_SLOW_MULTIPLIER, NOVA_SLOW_DURATION);
       upgradeAbilityStats(state, ball, [{ key: "novaRadius", amount: 12, cap: 235 }], "+12px");
     }
     updateWinner(state);
