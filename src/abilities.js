@@ -707,7 +707,8 @@ export const ARCHETYPES = Object.freeze({
         id: "arc-bolt", name: "Arc Bolt", shortName: "ARC", cooldown: 3,
         canCast: ({ ball, opponent }) => {
           const dx = opponent.x - ball.x, dy = opponent.y - ball.y;
-          return dx * dx + dy * dy <= VOLT_ARC_RANGE * VOLT_ARC_RANGE;
+          const range = VOLT_ARC_RANGE + 25 * (state.scaleTier || 0);
+          return dx * dx + dy * dy <= range * range;
         },
         onCast: castVoltArc, onUpdate: noUpdate
       }),
@@ -731,7 +732,7 @@ export const ARCHETYPES = Object.freeze({
       Object.freeze({
         id: "phase-shift", name: "Phase Shift", shortName: "PHASE", cooldown: 6.5,
         isActive: (ball, status) => status.phaseTimer > 0,
-        onCast: castPhantomPhase, onUpdate: updatePhantomPhase
+        onCast: castPhantomPhase, onUpdate: noUpdate
       })
     ]),
     hooks: Object.freeze({ onWallBounce: noWallBounce })
