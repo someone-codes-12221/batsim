@@ -534,7 +534,7 @@ function drawLeechAccessory(context, ball, elapsed) {
 }
 
 function drawSplitterAccessory(context, ball, state) {
-  const count = getFighterVisualProfile("splitter", state.scaleTier).nucleusDots;
+  const count = getFighterVisualProfile("splitter", ball.abilityStats.mitosisSpawnCount).nucleusDots;
   const scatter = ball.castPulseType === "mitosis" && ball.castPulseTimer > 0
     ? Math.sin(Math.PI * (1 - ball.castPulseTimer / 0.2)) : 0;
   context.fillStyle = "#E0C18A";
@@ -680,17 +680,6 @@ function drawFighterAccessory(context, ball, opponent, state) {
   }
 }
 
-function drawTierPulse(context, ball, state) {
-  if (state.tierPulseTimer <= 0) return;
-  const progress = 1 - state.tierPulseTimer / 0.42;
-  const radius = ball.radius + 7 + progress * 26;
-  context.beginPath();
-  context.arc(ball.x, ball.y, radius, 0, TAU);
-  context.strokeStyle = "rgba(211, 216, 224, " + (0.62 * (1 - progress)) + ")";
-  context.lineWidth = 1.8;
-  context.stroke();
-}
-
 function drawFaceoffIntro(context, state) {
   if (!(state.introTimer > 0)) return;
   const progress = Math.max(0, Math.min(1, 1 - state.introTimer / 0.5));
@@ -775,7 +764,6 @@ function drawBall(context, ball, opponent, state) {
   context.textAlign = "center";
   context.textBaseline = "middle";
   context.fillText(String(Math.ceil(ball.hp)), ball.x, ball.y + 1);
-  drawTierPulse(context, ball, state);
 }
 
 function getVignetteGradients(context, width, height) {
