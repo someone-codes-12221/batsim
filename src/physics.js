@@ -647,6 +647,26 @@ function updateKnockoutSequence(state, simulationDelta, realDelta) {
     shard.angle += shard.spin * shardDelta;
     if (shard.life <= 0) state.koShards.splice(index, 1);
   }
+
+  // Let the surviving fighter and remaining objects continue drifting at 0.25x
+  // while preventing any further attacks or damage during the KO reveal.
+  for (const ball of state.balls) {
+    if (ball.id === state.knockedOutId) continue;
+    ball.x += ball.vx * shardDelta;
+    ball.y += ball.vy * shardDelta;
+    clampEntityToArena(ball, state.arenaBounds);
+  }
+  for (const clone of state.clones) {
+    clone.x += clone.vx * shardDelta;
+    clone.y += clone.vy * shardDelta;
+    clampEntityToArena(clone, state.arenaBounds);
+  }
+  for (const projectile of state.projectiles) {
+    projectile.x += projectile.vx * shardDelta;
+    projectile.y += projectile.vy * shardDelta;
+    clampEntityToArena(projectile, state.arenaBounds);
+  }
+
   state.koSlowRemaining = Math.max(0, state.koSlowRemaining - realDelta);
   if (state.koSlowRemaining <= 0) {
     state.koOverlayReady = true;
