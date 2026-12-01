@@ -44,6 +44,7 @@ function updateVanguard(context) {
   if (ability.phase === "telegraph") {
     ability.cooldownRemaining = Math.max(0, ability.cooldownRemaining - dt);
     ability.phaseTimer = Math.max(0, ability.phaseTimer - dt);
+    if (ability.phaseTimer < 1e-9) ability.phaseTimer = 0;
     ball.status.telegraphTimer = ability.phaseTimer;
 
     if (ability.phaseTimer <= 0) {
@@ -54,6 +55,7 @@ function updateVanguard(context) {
 
   if (ability.phase === "dash") {
     ability.phaseTimer = Math.max(0, ability.phaseTimer - dt);
+    if (ability.phaseTimer < 1e-9) ability.phaseTimer = 0;
     ball.status.dashTimer = ability.phaseTimer;
     ability.cooldownRemaining = Math.max(0, ability.cooldownRemaining - dt);
 
@@ -67,6 +69,7 @@ function updateVanguard(context) {
   ball.status.telegraphTimer = 0;
   ball.status.dashTimer = 0;
   ability.cooldownRemaining = Math.max(0, ability.cooldownRemaining - dt);
+  if (ability.cooldownRemaining < 1e-9) ability.cooldownRemaining = 0;
 
   if (ability.cooldownRemaining <= 0) {
     ability.phase = "telegraph";
