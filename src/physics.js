@@ -59,17 +59,18 @@ function dealDamage(state, attacker, target, amount, heavy = false, damageType =
   const before = target.hp;
   const applied = applyDamage(state, attacker, target, amount, damageType);
   if (applied > 0) {
-    const isHeavy = heavy || applied >= 10;
+    const heavyImpact = heavy || applied >= 10;
+    const heavyDamage = applied >= 10;
     const textColor = damageType === "shield" ? "#C9974A"
       : damageType === "ability" ? "#D96B6B" : "#E5E7EB";
     target.status.hitFlashTimer = 0.075;
     spawnCombatText(
       state, target.x, target.y - target.radius - 8,
-      "-" + Math.ceil(applied), textColor, isHeavy
+      "-" + Math.ceil(applied), textColor, heavyDamage
     );
-    spawnImpactParticles(state, target.x, target.y, "#D6D9DE", 7, isHeavy ? 1.3 : 1);
-    state.hitStopTimer = Math.max(state.hitStopTimer, isHeavy ? 0.045 : 0.018);
-    if (isHeavy) { state.shakeTimer = Math.max(state.shakeTimer, 0.12); state.shakeStrength = Math.max(state.shakeStrength, 4); }
+    spawnImpactParticles(state, target.x, target.y, "#D6D9DE", 7, heavyImpact ? 1.3 : 1);
+    state.hitStopTimer = Math.max(state.hitStopTimer, heavyImpact ? 0.045 : 0.018);
+    if (heavyImpact) { state.shakeTimer = Math.max(state.shakeTimer, 0.12); state.shakeStrength = Math.max(state.shakeStrength, 4); }
     if (target.hp <= 0 && before > 0) {
       state.shakeTimer = Math.max(state.shakeTimer, 0.18);
       state.shakeStrength = Math.max(state.shakeStrength, 5);
