@@ -352,6 +352,16 @@ h1 span {
   color: #747D89;
 }
 
+.ability-cooldown-stat.is-upgrading {
+  animation: ability-stat-upgrade 250ms ease-out both;
+  transform-origin: right center;
+}
+
+@keyframes ability-stat-upgrade {
+  0% { color: #E5E7EB; transform: scale(1.14); }
+  100% { color: #D0D3DA; transform: scale(1); }
+}
+
 .ability-cooldown-heading span:last-child {
   justify-self: end;
 }
