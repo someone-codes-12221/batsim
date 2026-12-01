@@ -41,6 +41,7 @@ const elements = {
   randomButton: document.querySelector("#randomButton"),
   fightersButton: document.querySelector("#fightersButton"),
   recordButton: document.querySelector("#recordButton"),
+  selectorRecordButton: document.querySelector("#selectorRecordButton"),
   victoryOverlay: document.querySelector("#victoryOverlay"),
   victoryTitle: document.querySelector("#victoryTitle"),
   victoryDuration: document.querySelector("#victoryDuration"),
@@ -109,17 +110,20 @@ const recorder = createMatchRecorder({
   getArchetype,
   getAbilityHudStat,
   onStateChange: (recording) => {
-    elements.recordButton.classList.toggle("is-recording", recording);
-    elements.recordButton.setAttribute("aria-pressed", String(recording));
-    elements.recordButton.setAttribute(
-      "aria-label",
-      recording ? "Stop and save match recording" : "Start match recording"
-    );
-    elements.recordButton.title = recording ? "Recording match — click to save now" : "Record match";
+    for (const button of [elements.recordButton, elements.selectorRecordButton]) {
+      button.classList.toggle("is-recording", recording);
+      button.setAttribute("aria-pressed", String(recording));
+      button.setAttribute(
+        "aria-label",
+        recording ? "Stop and save match recording" : "Start match recording"
+      );
+      button.title = recording ? "Recording match — click to save now" : "Record match";
+    }
     if (!recording) clearKoRecordStopTimer();
   },
   onError: (message) => {
     elements.recordButton.title = message || "Match recording could not start";
+    elements.selectorRecordButton.title = message || "Match recording could not start";
   }
 });
 
@@ -460,6 +464,7 @@ elements.rematchButton.addEventListener("click", startFight);
 elements.randomButton.addEventListener("click", randomMatch);
 elements.fightersButton.addEventListener("click", openSelector);
 elements.recordButton.addEventListener("click", toggleRecording);
+elements.selectorRecordButton.addEventListener("click", toggleRecording);
 elements.victoryRematchButton.addEventListener("click", startFight);
 elements.victoryRandomButton.addEventListener("click", randomMatch);
 elements.victoryFightersButton.addEventListener("click", openSelector);
