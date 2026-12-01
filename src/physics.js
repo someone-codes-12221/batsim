@@ -792,12 +792,14 @@ function explodePrimedClone(state, owner, target, clone, dx, dy) {
   spawnSkidDecal(state, clone.x, clone.y, Math.atan2(owner.vy, owner.vx) + Math.PI, 1.4, 2.4);
   state.hitStopTimer = Math.max(state.hitStopTimer, 0.045);
   emitAudio(state, "detonate");
-  if (dx * dx + dy * dy <= hitRadius * hitRadius && target.status.phaseTimer <= 0) {
+  if (dx * dx + dy * dy <= hitRadius * hitRadius) {
     dealDamage(state, owner, target, 8, true, "ability");
-    upgradeAbilityStats(state, owner, [
-      { key: "detonateRadius", amount: 15, cap: 175 }
-    ], "+15px");
-    registerMitosisTrigger(state, owner);
+    if (target.status.phaseTimer <= 0) {
+      upgradeAbilityStats(state, owner, [
+        { key: "detonateRadius", amount: 15, cap: 175 }
+      ], "+15px");
+      registerMitosisTrigger(state, owner);
+    }
   }
   updateCombatWinner(state);
 }
