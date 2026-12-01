@@ -1,3 +1,5 @@
+const SCALE_INTERVAL_SECONDS = 15;
+const MAX_SCALE_TIER = 3;
 const DASH_SPEED_MULTIPLIER = 2.3;
 const DASH_TELEGRAPH_SECONDS = 0.15;
 const DASH_DURATION = 0.4;
@@ -36,7 +38,9 @@ const CLONE_HP = 15;
 const CLONE_SPEED = 390;
 const CLONE_CONTACT_DAMAGE = 5;
 const MAX_CLONES = 4;
-const DETONATE_RADIUS = 75;
+const CLONES_PER_MITOSIS = 2;
+const DETONATE_PRIME_DURATION = 0.45;
+const DETONATE_RADIUS = 95;
 const DETONATE_DAMAGE = 8;
 
 const TITAN_SHOCKWAVE_RADIUS = 110;
@@ -141,10 +145,10 @@ function updateDash(context, abilityState, dt) {
   }
 }
 
-function dashOnHit({ ball }, abilityState) {
+function dashOnHit({ state }, abilityState) {
   if (abilityState.phase !== "dash" || abilityState.dashHit) return null;
   abilityState.dashHit = true;
-  return 14;
+  return 14 + 3 * (state.scaleTier || 0);
 }
 
 function castFortify({ ball }) {
@@ -152,13 +156,13 @@ function castFortify({ ball }) {
   ball.status.armorReflectCooldown = 0;
 }
 
-function castFrostNova({ ball }, abilityState) {
+function castFrostNova({ state }, abilityState) {
   abilityState.effect = {
     type: "nova",
     elapsed: 0,
     duration: NOVA_DURATION,
     radius: 0,
-    maxRadius: NOVA_RADIUS,
+    maxRadius: NOVA_RADIUS + 25 * (state.scaleTier || 0),
     hit: false
   };
 }
@@ -188,28 +192,36 @@ function updateFrostNova(context, abilityState, dt) {
 }
 
 function castIceShard({ ball, opponent, state }) {
-  if (state.projectiles.length >= MAX_ACTIVE_PROJECTILES) return;
+  const room = MAX_ACTIVE_PROJECTILES - state.projectiles.length;
+  const shardCount = Math.min(1 + (state.scaleTier || 0), room);
+  if (shardCount <= 0) return;
+
   const dx = opponent.x - ball.x;
   const dy = opponent.y - ball.y;
-  const distance = Math.hypot(dx, dy);
-  const directionX = distance > 0.0001 ? dx / distance : 1;
-  const directionY = distance > 0.0001 ? dy / distance : 0;
+  const baseAngle = Math.atan2(dy, dx);
   const launchDistance = ball.radius + SHARD_RADIUS + 3;
-  state.projectiles.push({
-    id: state.nextProjectileId++,
-    type: "shard",
-    ownerId: ball.id,
-    x: ball.x + directionX * launchDistance,
-    y: ball.y + directionY * launchDistance,
-    vx: directionX * SHARD_SPEED,
-    vy: directionY * SHARD_SPEED,
-    radius: SHARD_RADIUS,
-    color: "#91A9BE",
-    outline: "#B5C6D5",
-    damage: SHARD_DAMAGE,
-    slowMultiplier: SHARD_SLOW_MULTIPLIER,
-    slowDuration: SHARD_SLOW_DURATION
-  });
+  const fanStep = 0.11;
+
+  for (let index = 0; index < shardCount; index += 1) {
+    const angle = baseAngle + (index - (shardCount - 1) / 2) * fanStep;
+    const directionX = Math.cos(angle);
+    const directionY = Math.sin(angle);
+    state.projectiles.push({
+      id: state.nextProjectileId++,
+      type: "shard",
+      ownerId: ball.id,
+      x: ball.x + directionX * launchDistance,
+      y: ball.y + directionY * launchDistance,
+      vx: directionX * SHARD_SPEED,
+      vy: directionY * SHARD_SPEED,
+      radius: SHARD_RADIUS,
+      color: "#91A9BE",
+      outline: "#B5C6D5",
+      damage: SHARD_DAMAGE,
+      slowMultiplier: SHARD_SLOW_MULTIPLIER,
+      slowDuration: SHARD_SLOW_DURATION
+    });
+  }
 }
 
 function castSiphonOrb({ ball, opponent, state }) {
@@ -219,6 +231,7 @@ function castSiphonOrb({ ball, opponent, state }) {
   const distance = Math.hypot(dx, dy);
   const directionX = distance > 0.0001 ? dx / distance : 1;
   const directionY = distance > 0.0001 ? dy / distance : 0;
+  const tier = state.scaleTier || 0;
   state.projectiles.push({
     id: state.nextProjectileId++,
     type: "siphon",
@@ -233,8 +246,8 @@ function castSiphonOrb({ ball, opponent, state }) {
     radius: LEECH_ORB_RADIUS,
     color: "#A87896",
     outline: "#C59DB4",
-    damage: 6,
-    heal: 3
+    damage: 6 + 2 * tier,
+    heal: 3 + tier
   });
 }
 
@@ -260,9 +273,11 @@ function updateDrainTether(context, abilityState, dt) {
   tether.remaining = Math.max(0, tether.remaining - dt);
   if (tether.remaining < 1e-9) tether.remaining = 0;
   tether.tickTimer -= dt;
+  const tickDamage = 2 + (state.scaleTier || 0);
+  const tickHeal = 2 + (state.scaleTier || 0);
   while (tether.tickTimer <= 1e-9 && !state.winner) {
-    applyDamage(state, ball, opponent, 2);
-    healBall(ball, 2);
+    applyDamage(state, ball, opponent, tickDamage);
+    healBall(ball, tickHeal);
     updateWinner(state);
     tether.tickTimer += TETHER_TICK;
   }
@@ -270,8 +285,10 @@ function updateDrainTether(context, abilityState, dt) {
 }
 
 function castMitosis({ ball, state }) {
-  const available = Math.max(0, MAX_CLONES - state.clones.length);
-  const count = Math.min(2, available);
+  const tier = state.scaleTier || 0;
+  const cloneCap = MAX_CLONES + 2 * tier;
+  const available = Math.max(0, cloneCap - state.clones.length);
+  const count = Math.min(CLONES_PER_MITOSIS + tier, available);
   const towardCenter = Math.atan2(
     state.height / 2 - ball.y,
     state.width / 2 - ball.x
@@ -279,8 +296,7 @@ function castMitosis({ ball, state }) {
   const offset = ball.radius + CLONE_RADIUS + 4;
 
   for (let index = 0; index < count; index += 1) {
-    // Spawn the pair on separated inward-facing arcs so edge spawns stay clear.
-    const angle = towardCenter + (index === 0 ? -0.55 : 0.55);
+    const angle = towardCenter + (index - (count - 1) / 2) * 0.55;
     const x = Math.max(
       CLONE_RADIUS,
       Math.min(state.width - CLONE_RADIUS, ball.x + Math.cos(angle) * offset)
@@ -289,7 +305,7 @@ function castMitosis({ ball, state }) {
       CLONE_RADIUS,
       Math.min(state.height - CLONE_RADIUS, ball.y + Math.sin(angle) * offset)
     );
-    const launchAngle = angle + (index === 0 ? -0.45 : 0.45);
+    const launchAngle = angle + (index - (count - 1) / 2) * 0.35;
     state.clones.push({
       id: state.nextCloneId++,
       ownerId: ball.id,
@@ -300,41 +316,28 @@ function castMitosis({ ball, state }) {
       radius: CLONE_RADIUS,
       hp: CLONE_HP,
       lifeRemaining: 8,
+      primed: false,
+      primeTimer: 0,
       color: "#C9974A",
       outline: "#E0B977"
     });
   }
 }
 
-function castDetonate({ ball, opponent, state }) {
+function castDetonate({ ball, state }) {
   let ownedCount = 0;
   for (let index = state.clones.length - 1; index >= 0; index -= 1) {
     const clone = state.clones[index];
-    if (clone.ownerId !== ball.id) continue;
+    if (clone.ownerId !== ball.id || clone.primed) continue;
+    clone.primed = true;
+    clone.primeTimer = DETONATE_PRIME_DURATION;
     ownedCount += 1;
-    const dx = opponent.x - clone.x;
-    const dy = opponent.y - clone.y;
-    addCombatEffect(state, {
-      type: "detonate",
-      x: clone.x,
-      y: clone.y,
-      radius: DETONATE_RADIUS,
-      elapsed: 0,
-      duration: 0.22,
-      color: "#C9974A"
-    });
-    const hitRadius = DETONATE_RADIUS + opponent.radius;
-    if (dx * dx + dy * dy <= hitRadius * hitRadius) {
-      applyDamage(state, ball, opponent, DETONATE_DAMAGE);
-    }
-    state.clones.splice(index, 1);
   }
+
   if (ownedCount === 0) {
     ball.status.speedBoostTimer = 1.5;
     ball.status.speedBoostMultiplier = 1.5;
-    return;
   }
-  updateWinner(state);
 }
 
 function castTitanShockwave({ ball }, abilityState) {
@@ -365,7 +368,7 @@ function updateTitanShockwave(context, abilityState, dt) {
     distanceSquared >= innerReach * innerReach;
   if (!effect.hit && waveReachedOpponent) {
     effect.hit = true;
-    applyDamage(state, ball, opponent, TITAN_SHOCKWAVE_DAMAGE);
+    applyDamage(state, ball, opponent, 9 + 3 * (state.scaleTier || 0));
     const distance = Math.sqrt(distanceSquared);
     const nx = distance > 0.0001 ? dx / distance : 1;
     const ny = distance > 0.0001 ? dy / distance : 0;
@@ -378,7 +381,7 @@ function updateTitanShockwave(context, abilityState, dt) {
   if (effect.elapsed >= effect.duration) abilityState.effect = null;
 }
 
-function castIronclad({ ball }) {
+function castIronclad({ ball, state }) {
   const bonus = Math.min(
     TITAN_IRONCLAD_RADIUS_STEP,
     TITAN_IRONCLAD_MAX_RADIUS_BONUS - ball.status.radiusBonus
@@ -388,7 +391,7 @@ function castIronclad({ ball }) {
     ball.radius = ball.baseRadius + ball.status.radiusBonus;
   }
   ball.status.contactDamageBonus = Math.min(6, ball.status.contactDamageBonus + 1);
-  ball.status.shieldHp = 12;
+  ball.status.shieldHp = 12 + 4 * (state.scaleTier || 0);
   ball.status.shieldTimer = TITAN_SHIELD_DURATION;
 }
 
@@ -398,7 +401,7 @@ const noWallBounce = () => {};
 export const ARCHETYPES = Object.freeze({
   vanguard: Object.freeze({
     id: "vanguard", name: "Vanguard", color: "#C84B4B", outline: "#D97878",
-    maxHp: 100, radius: 40.8, baseSpeed: 275,
+    maxHp: 100, radius: 40.8, baseSpeed: 275, contactDamage: 6,
     abilities: Object.freeze([
       Object.freeze({
         id: "dash", name: "Dash", shortName: "DASH", cooldown: 3.5,
@@ -421,7 +424,7 @@ export const ARCHETYPES = Object.freeze({
   }),
   frost: Object.freeze({
     id: "frost", name: "Frost", color: "#5B82A6", outline: "#86A2BC",
-    maxHp: 100, radius: 40.8, baseSpeed: 275,
+    maxHp: 100, radius: 40.8, baseSpeed: 275, contactDamage: 5,
     abilities: Object.freeze([
       Object.freeze({
         id: "nova", name: "Frost Nova", shortName: "NOVA", cooldown: 4,
@@ -437,10 +440,10 @@ export const ARCHETYPES = Object.freeze({
   }),
   leech: Object.freeze({
     id: "leech", name: "Leech", color: "#8E5B7C", outline: "#B487A0",
-    maxHp: 100, radius: 40.8, baseSpeed: 275,
+    maxHp: 100, radius: 40.8, baseSpeed: 275, contactDamage: 3,
     abilities: Object.freeze([
       Object.freeze({
-        id: "siphon", name: "Siphon Orb", shortName: "SIPHON", cooldown: 4.0,
+        id: "siphon", name: "Siphon Orb", shortName: "ORB", cooldown: 4.0,
         onCast: castSiphonOrb, onUpdate: noUpdate
       }),
       Object.freeze({
@@ -458,11 +461,11 @@ export const ARCHETYPES = Object.freeze({
   }),
   splitter: Object.freeze({
     id: "splitter", name: "Splitter", color: "#C9974A", outline: "#E0B977",
-    maxHp: 100, radius: 40.8, baseSpeed: 275,
+    maxHp: 100, radius: 40.8, baseSpeed: 275, contactDamage: 4,
     abilities: Object.freeze([
       Object.freeze({
         id: "mitosis", name: "Mitosis", shortName: "MITOSIS", cooldown: 4.5,
-        canCast: ({ state }) => state.clones.length < MAX_CLONES,
+        canCast: ({ state }) => state.clones.length < MAX_CLONES + 2 * (state.scaleTier || 0),
         onCast: castMitosis, onUpdate: noUpdate
       }),
       Object.freeze({
@@ -474,7 +477,7 @@ export const ARCHETYPES = Object.freeze({
   }),
   titan: Object.freeze({
     id: "titan", name: "Titan", color: "#9EA4AE", outline: "#C3C8CF",
-    maxHp: 100, radius: 40.8, baseSpeed: 275,
+    maxHp: 100, radius: 40.8, baseSpeed: 275, contactDamage: 7,
     abilities: Object.freeze([
       Object.freeze({
         id: "shockwave", name: "Shockwave", shortName: "SHOCK", cooldown: 4.2,
@@ -554,10 +557,26 @@ export function getAbilityHitDamage(attacker, opponent, state) {
   return null;
 }
 
-export function getArchetypeContactDamage(ball, baseDamage) {
-  return baseDamage + (ball.status.contactDamageBonus || 0);
+export function getArchetypeContactDamage(ball) {
+  return getArchetype(ball.archetypeId).contactDamage + (ball.status.contactDamageBonus || 0);
 }
 
-export function getFortifyReflectDamage() {
-  return FORTIFY_REFLECT_DAMAGE;
+export function getFortifyReflectDamage(state) {
+  return FORTIFY_REFLECT_DAMAGE + 2 * (state?.scaleTier || 0);
+}
+
+export function getDetonateRadius(scaleTier = 0) {
+  return DETONATE_RADIUS + 20 * Math.max(0, Math.min(MAX_SCALE_TIER, scaleTier));
+}
+
+export function getAbilityHudStat(archetypeId, abilityId, scaleTier = 0) {
+  const tier = Math.max(0, Math.min(MAX_SCALE_TIER, scaleTier));
+  const stats = {
+    vanguard: { dash: String(14 + 3 * tier), fortify: String(4 + 2 * tier) },
+    frost: { nova: String(NOVA_RADIUS + 25 * tier) + "px", shard: "x" + (1 + tier) },
+    leech: { siphon: (6 + 2 * tier) + "/" + (3 + tier), tether: (2 + tier) + "/" + (2 + tier) },
+    splitter: { mitosis: "x" + (CLONES_PER_MITOSIS + tier), detonate: String(getDetonateRadius(tier)) + "px" },
+    titan: { shockwave: String(9 + 3 * tier), ironclad: String(TITAN_SHIELD_HP + 4 * tier) }
+  };
+  return stats[archetypeId]?.[abilityId] ?? "";
 }
