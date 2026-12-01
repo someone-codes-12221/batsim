@@ -1,8 +1,13 @@
 import {
-  createAbilityState,
+  applyDamage,
+  applySlow,
+  createAbilityStates,
+  FORTIFY_REFLECT_DAMAGE,
+  getAbilityHitDamage,
   getArchetype,
-  updateAbility
-} from "./abilities.js?v=1";
+  updateCombatWinner,
+  updateAbilities
+} from "./abilities.js?v=2";
 
 export const ARENA_WIDTH = 540;
 export const ARENA_HEIGHT = 540;
@@ -11,8 +16,10 @@ export const FIXED_STEP = 1 / 120;
 const MIN_SPEED = 145;
 const MAX_SPEED = 360;
 const CONTACT_DAMAGE = 5;
-const DAMAGE_COOLDOWN = 0.25;
+const CONTACT_DAMAGE_COOLDOWN = 0.25;
 const VANGUARD_DASH_MULTIPLIER = 2.3;
+const FORTIFY_REFLECT_COOLDOWN = 0.25;
+const SPAWN_GAP = 14;
 
 function makeBall(id, x, y, archetypeId) {
   const archetype = getArchetype(archetypeId);
@@ -32,22 +39,58 @@ function makeBall(id, x, y, archetypeId) {
     baseSpeed: archetype.baseSpeed,
     color: archetype.color,
     outline: archetype.outline,
-    ability: createAbilityState(archetype),
+    abilities: createAbilityStates(archetype),
     status: {
       speedMultiplier: 1,
-      slowTimer: 0,
+      slowEffects: [],
+      armorTimer: 0,
+      armorReflectCooldown: 0,
       dashTimer: 0,
       telegraphTimer: 0
     }
   };
 }
 
+function getSpawnPositions(width, height, radiusOne, radiusTwo) {
+  const usableWidth = Math.max(0, width - radiusOne - radiusTwo);
+  const usableHeight = Math.max(0, height - radiusOne - radiusTwo);
+  const first = {
+    x: radiusOne + usableWidth * 0.28,
+    y: radiusOne + usableHeight * 0.28
+  };
+  const second = {
+    x: radiusOne + usableWidth * 0.72,
+    y: radiusOne + usableHeight * 0.72
+  };
+
+  const requiredDistance = radiusOne + radiusTwo + SPAWN_GAP;
+  if (Math.hypot(second.x - first.x, second.y - first.y) < requiredDistance) {
+    first.x = radiusOne + SPAWN_GAP / 2;
+    first.y = radiusOne + SPAWN_GAP / 2;
+    second.x = width - radiusTwo - SPAWN_GAP / 2;
+    second.y = height - radiusTwo - SPAWN_GAP / 2;
+  }
+
+  return [first, second];
+}
+
 export function createInitialState(width = ARENA_WIDTH, height = ARENA_HEIGHT) {
+  const archetypeOne = getArchetype("vanguard");
+  const archetypeTwo = getArchetype("frost");
+  const [spawnOne, spawnTwo] = getSpawnPositions(
+    width,
+    height,
+    archetypeOne.radius,
+    archetypeTwo.radius
+  );
+
   return {
     balls: [
-      makeBall(1, width * 0.28, height * 0.28, "vanguard"),
-      makeBall(2, width * 0.72, height * 0.72, "frost")
+      makeBall(1, spawnOne.x, spawnOne.y, "vanguard"),
+      makeBall(2, spawnTwo.x, spawnTwo.y, "frost")
     ],
+    projectiles: [],
+    nextProjectileId: 1,
     damageCooldown: 0,
     elapsed: 0,
     winner: null
@@ -58,15 +101,14 @@ function clampBallSpeed(ball) {
   const speed = Math.hypot(ball.vx, ball.vy);
   const dashActive = ball.status.dashTimer > 0;
   const speedMultiplier = Math.max(0.1, ball.status.speedMultiplier);
-  const requestedSpeed =
-    ball.baseSpeed * (dashActive ? VANGUARD_DASH_MULTIPLIER : 1) *
-    speedMultiplier;
-  const maximumSpeed = dashActive
-    ? ball.baseSpeed * VANGUARD_DASH_MULTIPLIER
-    : MAX_SPEED;
   const targetSpeed = Math.max(
     MIN_SPEED,
-    Math.min(maximumSpeed, requestedSpeed)
+    Math.min(
+      dashActive ? ball.baseSpeed * VANGUARD_DASH_MULTIPLIER : MAX_SPEED,
+      ball.baseSpeed *
+        (dashActive ? VANGUARD_DASH_MULTIPLIER : 1) *
+        speedMultiplier
+    )
   );
 
   if (!Number.isFinite(speed) || speed < 0.0001) {
@@ -114,22 +156,25 @@ function resolveWallCollision(ball, width, height, state) {
   }
 }
 
-function updateWinner(state) {
-  const [a, b] = state.balls;
-
-  if (a.hp <= 0 && b.hp <= 0) {
-    state.winner = "DRAW";
-  } else if (a.hp <= 0) {
-    state.winner = "PLAYER 02 WINS";
-  } else if (b.hp <= 0) {
-    state.winner = "PLAYER 01 WINS";
-  }
+function separateBalls(a, b, nx, ny, overlap) {
+  const correction = overlap * 0.5 + 0.01;
+  a.x -= nx * correction;
+  a.y -= ny * correction;
+  b.x += nx * correction;
+  b.y += ny * correction;
 }
 
-function getSpecialHitDamage(attacker, opponent, state) {
-  const hook = getArchetype(attacker.archetypeId).hooks.onHit;
-  const specialDamage = hook({ ball: attacker, opponent, state });
-  return Number.isFinite(specialDamage) ? Math.max(0, specialDamage) : null;
+function reflectFortifyDamage(state, defender, attacker) {
+  if (
+    defender.status.armorTimer <= 0 ||
+    defender.status.armorReflectCooldown > 0 ||
+    state.winner
+  ) {
+    return;
+  }
+
+  defender.status.armorReflectCooldown = FORTIFY_REFLECT_COOLDOWN;
+  applyDamage(state, defender, attacker, FORTIFY_REFLECT_DAMAGE);
 }
 
 function resolveBallCollision(state) {
@@ -139,58 +184,83 @@ function resolveBallCollision(state) {
   const minimumDistance = a.radius + b.radius;
   const distanceSquared = dx * dx + dy * dy;
 
-  if (distanceSquared >= minimumDistance * minimumDistance) {
-    return;
-  }
+  if (distanceSquared >= minimumDistance * minimumDistance) return;
 
   const distance = Math.sqrt(distanceSquared);
   const nx = distance > 0.0001 ? dx / distance : 1;
   const ny = distance > 0.0001 ? dy / distance : 0;
+  separateBalls(a, b, nx, ny, minimumDistance - distance);
 
-  // Separate overlap so the balls cannot remain stuck together.
-  const overlap = minimumDistance - distance;
-  const correction = overlap * 0.5 + 0.01;
-  a.x -= nx * correction;
-  a.y -= ny * correction;
-  b.x += nx * correction;
-  b.y += ny * correction;
-
-  // Equal-mass, perfectly elastic collision (coefficient of restitution = 1).
   const relativeNormalSpeed = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
-  if (relativeNormalSpeed < 0) {
+  if (relativeNormalSpeed < 0 && !state.winner) {
     a.vx += relativeNormalSpeed * nx;
     a.vy += relativeNormalSpeed * ny;
     b.vx -= relativeNormalSpeed * nx;
     b.vy -= relativeNormalSpeed * ny;
 
-    if (!state.winner) {
-      // Special impacts are checked even during the ordinary contact cooldown.
-      // This guarantees a dash hit lands without re-enabling repeated base damage.
-      const specialDamageToB = getSpecialHitDamage(a, b, state);
-      const specialDamageToA = getSpecialHitDamage(b, a, state);
-      const contactReady = state.damageCooldown <= 0;
+    // Dash impact damage can land even during the ordinary contact cooldown.
+    const specialDamageToB = getAbilityHitDamage(a, b, state);
+    const specialDamageToA = getAbilityHitDamage(b, a, state);
+    const contactReady = state.damageCooldown <= 0;
 
-      if (
-        contactReady ||
-        specialDamageToB !== null ||
-        specialDamageToA !== null
-      ) {
-        b.hp = Math.max(
-          0,
-          b.hp - (specialDamageToB ?? (contactReady ? CONTACT_DAMAGE : 0))
-        );
-        a.hp = Math.max(
-          0,
-          a.hp - (specialDamageToA ?? (contactReady ? CONTACT_DAMAGE : 0))
-        );
-        state.damageCooldown = DAMAGE_COOLDOWN;
-        updateWinner(state);
-      }
+    if (specialDamageToB !== null) {
+      applyDamage(state, a, b, specialDamageToB);
+    } else if (contactReady) {
+      applyDamage(state, a, b, CONTACT_DAMAGE);
     }
+
+    if (specialDamageToA !== null) {
+      applyDamage(state, b, a, specialDamageToA);
+    } else if (contactReady) {
+      applyDamage(state, b, a, CONTACT_DAMAGE);
+    }
+
+    if (contactReady) {
+      state.damageCooldown = CONTACT_DAMAGE_COOLDOWN;
+    }
+
+    // Fortify reflects once per short impact window, even if base damage is cooling down.
+    reflectFortifyDamage(state, a, b);
+    reflectFortifyDamage(state, b, a);
+    updateCombatWinner(state);
   }
 
   clampBallSpeed(a);
   clampBallSpeed(b);
+}
+
+function updateProjectiles(state, dt, width, height) {
+  const remaining = [];
+
+  for (const projectile of state.projectiles) {
+    projectile.x += projectile.vx * dt;
+    projectile.y += projectile.vy * dt;
+
+    const outsideWall =
+      projectile.x - projectile.radius < 0 ||
+      projectile.x + projectile.radius > width ||
+      projectile.y - projectile.radius < 0 ||
+      projectile.y + projectile.radius > height;
+    if (outsideWall) continue;
+
+    const target = state.balls.find((ball) => ball.id !== projectile.ownerId);
+    if (!target) continue;
+
+    const distance = Math.hypot(target.x - projectile.x, target.y - projectile.y);
+    if (distance <= target.radius + projectile.radius) {
+      const owner = state.balls.find((ball) => ball.id === projectile.ownerId);
+      if (owner) {
+        applyDamage(state, owner, target, projectile.damage);
+        applySlow(target, projectile.slowMultiplier, projectile.slowDuration);
+        updateCombatWinner(state);
+      }
+      continue;
+    }
+
+    remaining.push(projectile);
+  }
+
+  state.projectiles = remaining;
 }
 
 export function stepSimulation(
@@ -203,22 +273,26 @@ export function stepSimulation(
     return;
   }
 
-  // Drop excess time after tab switches instead of advancing physics in one jump.
   const dt = Math.min(deltaTime, 0.05);
   state.elapsed += dt;
   state.damageCooldown = Math.max(0, state.damageCooldown - dt);
 
   for (let index = 0; index < state.balls.length; index += 1) {
-    const ball = state.balls[index];
-    const opponent = state.balls[1 - index];
-    updateAbility(ball, opponent, state, dt);
+    updateAbilities(
+      state.balls[index],
+      state.balls[1 - index],
+      state,
+      dt
+    );
     if (state.winner) return;
   }
+
+  updateProjectiles(state, dt, width, height);
+  if (state.winner) return;
 
   for (const ball of state.balls) {
     clampBallSpeed(ball);
 
-    // Vanguard holds position during its short telegraph before the dash.
     if (ball.status.telegraphTimer <= 0) {
       ball.x += ball.vx * dt;
       ball.y += ball.vy * dt;
@@ -230,7 +304,6 @@ export function stepSimulation(
 
   resolveBallCollision(state);
 
-  // Keep any collision-separation correction inside the live canvas bounds.
   for (const ball of state.balls) {
     resolveWallCollision(ball, width, height, state);
     clampBallSpeed(ball);

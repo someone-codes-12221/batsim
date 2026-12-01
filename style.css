@@ -11,8 +11,8 @@
   --arena: #14161B;
   --border: #262932;
   --muted: #777E8A;
-  --one: #B78470;
-  --two: #7D91A7;
+  --one: #C84B4B;
+  --two: #5B82A6;
 }
 
 * {
@@ -191,6 +191,74 @@ h1 span {
   background: var(--two);
 }
 
+.ability-cooldowns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.ability-cooldown {
+  min-width: 0;
+  padding: 5px 6px 6px;
+  border: 1px solid #242832;
+  border-radius: 4px;
+  background: #121419;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.fighter-one .ability-cooldown {
+  --ability-accent: var(--one);
+}
+
+.fighter-two .ability-cooldown {
+  --ability-accent: var(--two);
+}
+
+.ability-cooldown.is-firing {
+  border-color: color-mix(in srgb, var(--ability-accent) 58%, #303540);
+  background: color-mix(in srgb, var(--ability-accent) 9%, #121419);
+}
+
+.ability-cooldown-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+  color: #A8AFBA;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 7px;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.ability-cooldown-heading span:last-child {
+  color: #7E8794;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.ability-track {
+  height: 3px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: #292D35;
+}
+
+.ability-fill {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ability-accent);
+  transition: width 100ms linear, filter 160ms ease;
+}
+
+.ability-cooldown.is-firing .ability-fill {
+  filter: brightness(1.3);
+}
+
 .arena-frame {
   width: 100%;
   height: auto;
@@ -271,6 +339,19 @@ h1 span {
 
   .fighter-heading {
     font-size: 8px;
+  }
+
+  .ability-cooldowns {
+    gap: 6px;
+    margin-top: 7px;
+  }
+
+  .ability-cooldown {
+    padding: 5px 5px 6px;
+  }
+
+  .ability-cooldown-heading {
+    font-size: 6px;
   }
 
   .simulation-note {

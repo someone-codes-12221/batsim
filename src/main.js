@@ -2,8 +2,8 @@ import {
   FIXED_STEP,
   createInitialState,
   stepSimulation
-} from "./physics.js?v=6";
-import { renderArena, renderHud } from "./renderer.js?v=5";
+} from "./physics.js?v=7";
+import { renderArena, renderHud } from "./renderer.js?v=6";
 
 const canvas = document.querySelector("#arena");
 const context = canvas?.getContext("2d");
@@ -16,10 +16,53 @@ const elements = {
   barOneTrack: document.querySelector("#barOneTrack"),
   barTwoTrack: document.querySelector("#barTwoTrack"),
   roundStatus: document.querySelector("#roundStatus"),
-  resetButton: document.querySelector("#resetButton")
+  resetButton: document.querySelector("#resetButton"),
+  abilityBars: [
+    {
+      fighterId: 1,
+      abilityId: "dash",
+      container: document.querySelector("#oneDashCooldown"),
+      fill: document.querySelector("#oneDashFill"),
+      track: document.querySelector("#oneDashTrack"),
+      time: document.querySelector("#oneDashTime")
+    },
+    {
+      fighterId: 1,
+      abilityId: "fortify",
+      container: document.querySelector("#oneFortifyCooldown"),
+      fill: document.querySelector("#oneFortifyFill"),
+      track: document.querySelector("#oneFortifyTrack"),
+      time: document.querySelector("#oneFortifyTime")
+    },
+    {
+      fighterId: 2,
+      abilityId: "nova",
+      container: document.querySelector("#twoNovaCooldown"),
+      fill: document.querySelector("#twoNovaFill"),
+      track: document.querySelector("#twoNovaTrack"),
+      time: document.querySelector("#twoNovaTime")
+    },
+    {
+      fighterId: 2,
+      abilityId: "shard",
+      container: document.querySelector("#twoShardCooldown"),
+      fill: document.querySelector("#twoShardFill"),
+      track: document.querySelector("#twoShardTrack"),
+      time: document.querySelector("#twoShardTime")
+    }
+  ]
 };
 
-if (!canvas || !context || Object.values(elements).some((element) => !element)) {
+const missingAbilityBarElement = elements.abilityBars.some((bar) =>
+  !bar.container || !bar.fill || !bar.track || !bar.time
+);
+
+if (
+  !canvas ||
+  !context ||
+  Object.values(elements).some((element) => !element) ||
+  missingAbilityBarElement
+) {
   throw new Error("BATSIM could not initialize: a required page element is missing.");
 }
 
