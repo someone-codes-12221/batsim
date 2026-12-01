@@ -4,13 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0D0E11" />
-    <meta
-      name="description"
-      content="A minimalist, zero-gravity ball fighting simulation."
-    />
+    <meta name="description" content="A minimalist, zero-gravity ball fighting simulation." />
     <title>BATSIM — Zero-G Arena</title>
-    <link rel="stylesheet" href="./style.css?v=5" />
-    <script type="module" src="./src/main.js?v=8"></script>
+    <link rel="stylesheet" href="./style.css?v=6" />
+    <script type="module" src="./src/main.js?v=9"></script>
   </head>
   <body>
     <div class="app-shell">
@@ -25,101 +22,95 @@
           </div>
           <div class="live-state" aria-live="polite">
             <span class="state-dot" aria-hidden="true"></span>
-            <span id="roundStatus">LIVE</span>
+            <span id="roundStatus">READY</span>
           </div>
         </header>
 
         <section class="matchup" aria-label="Fighter health">
-          <article class="fighter fighter-one">
+          <article class="fighter fighter-one" id="fighterOnePanel">
             <div class="fighter-heading">
               <span class="fighter-name">
-                <span class="fighter-swatch" aria-hidden="true"></span>
-                PLAYER 01
+                <span class="fighter-swatch" id="swatchOne" aria-hidden="true"></span>
+                <span id="nameOne">VANGUARD</span>
               </span>
               <span class="fighter-hp"><span id="hpOne">100</span> HP</span>
             </div>
-            <div
-              class="health-track"
-              role="progressbar"
-              aria-label="Player 1 health"
-              aria-valuemin="0"
-              aria-valuemax="100"
-              aria-valuenow="100"
-              id="barOneTrack"
-            >
+            <div class="health-track" role="progressbar" aria-label="Player 1 health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" id="barOneTrack">
               <div class="health-fill" id="barOne"></div>
             </div>
-            <div class="ability-cooldowns" aria-label="Player 1 ability cooldowns">
-              <div class="ability-cooldown" id="oneDashCooldown">
-                <div class="ability-cooldown-heading"><span>DASH</span><span id="oneDashTime">3.5s</span></div>
-                <div class="ability-track" role="progressbar" aria-label="Dash cooldown" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="oneDashTrack">
-                  <div class="ability-fill" id="oneDashFill"></div>
-                </div>
-              </div>
-              <div class="ability-cooldown" id="oneFortifyCooldown">
-                <div class="ability-cooldown-heading"><span>FORTIFY</span><span id="oneFortifyTime">6.0s</span></div>
-                <div class="ability-track" role="progressbar" aria-label="Fortify cooldown" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="oneFortifyTrack">
-                  <div class="ability-fill" id="oneFortifyFill"></div>
-                </div>
-              </div>
-            </div>
+            <div class="ability-cooldowns" id="abilitiesOne" aria-label="Player 1 ability cooldowns"></div>
           </article>
 
-          <article class="fighter fighter-two">
+          <article class="fighter fighter-two" id="fighterTwoPanel">
             <div class="fighter-heading">
               <span class="fighter-name">
-                <span class="fighter-swatch" aria-hidden="true"></span>
-                PLAYER 02
+                <span class="fighter-swatch" id="swatchTwo" aria-hidden="true"></span>
+                <span id="nameTwo">FROST</span>
               </span>
               <span class="fighter-hp"><span id="hpTwo">100</span> HP</span>
             </div>
-            <div
-              class="health-track"
-              role="progressbar"
-              aria-label="Player 2 health"
-              aria-valuemin="0"
-              aria-valuemax="100"
-              aria-valuenow="100"
-              id="barTwoTrack"
-            >
+            <div class="health-track" role="progressbar" aria-label="Player 2 health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" id="barTwoTrack">
               <div class="health-fill" id="barTwo"></div>
             </div>
-            <div class="ability-cooldowns" aria-label="Player 2 ability cooldowns">
-              <div class="ability-cooldown" id="twoNovaCooldown">
-                <div class="ability-cooldown-heading"><span>NOVA</span><span id="twoNovaTime">4.0s</span></div>
-                <div class="ability-track" role="progressbar" aria-label="Frost Nova cooldown" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="twoNovaTrack">
-                  <div class="ability-fill" id="twoNovaFill"></div>
-                </div>
-              </div>
-              <div class="ability-cooldown" id="twoShardCooldown">
-                <div class="ability-cooldown-heading"><span>SHARD</span><span id="twoShardTime">2.8s</span></div>
-                <div class="ability-track" role="progressbar" aria-label="Ice Shard cooldown" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="twoShardTrack">
-                  <div class="ability-fill" id="twoShardFill"></div>
-                </div>
-              </div>
-            </div>
+            <div class="ability-cooldowns" id="abilitiesTwo" aria-label="Player 2 ability cooldowns"></div>
           </article>
         </section>
 
         <main class="arena-frame">
-          <canvas
-            id="arena"
-            width="540"
-            height="540"
-            aria-label="Two balls moving and colliding inside a square zero-gravity arena"
-          >
+          <canvas id="arena" width="540" height="540" aria-label="Fighters battling inside a square zero-gravity arena">
             Your browser does not support the canvas element.
           </canvas>
         </main>
 
         <footer class="controls">
-          <button class="reset-button" id="resetButton" type="button">
-            <span class="reset-icon" aria-hidden="true">↻</span>
-            Reset simulation
-          </button>
+          <div class="control-actions">
+            <button class="reset-button" id="resetButton" type="button">
+              <span class="reset-icon" aria-hidden="true">↻</span>
+              Reset
+            </button>
+            <button class="fighters-button" id="fightersButton" type="button">Fighters</button>
+          </div>
           <p class="simulation-note">ZERO GRAVITY <span>·</span> ELASTIC COLLISIONS</p>
         </footer>
       </div>
+    </div>
+
+    <div class="selector-backdrop is-open" id="fighterSelector" role="dialog" aria-modal="true" aria-labelledby="selectorTitle">
+      <section class="selector-panel">
+        <header class="selector-header">
+          <div>
+            <p class="eyebrow">MATCH SETUP / 005</p>
+            <h2 id="selectorTitle">Choose your fighters</h2>
+            <p class="selector-subtitle">Pick a roster member for each side. Mirror matches are allowed.</p>
+          </div>
+          <span class="selector-count">5 ARCHETYPES</span>
+        </header>
+
+        <div class="selector-slots" role="group" aria-label="Choose which player to assign">
+          <button class="selector-slot is-active" id="selectorSlotOne" type="button" aria-pressed="true">PLAYER 01</button>
+          <button class="selector-slot" id="selectorSlotTwo" type="button" aria-pressed="false">PLAYER 02</button>
+        </div>
+
+        <p class="selector-instruction" id="selectorInstruction">Choose a fighter for Player 01</p>
+        <div class="roster-grid" id="selectorRoster" aria-label="Five fighter archetypes"></div>
+
+        <div class="selector-matchup" aria-label="Selected matchup">
+          <div class="selector-pick">
+            <span class="selector-pick-label">PLAYER 01</span>
+            <span class="selector-pick-name"><span class="fighter-swatch" id="previewSwatchOne"></span><span id="previewNameOne">Vanguard</span></span>
+          </div>
+          <span class="selector-versus">VS</span>
+          <div class="selector-pick">
+            <span class="selector-pick-label">PLAYER 02</span>
+            <span class="selector-pick-name"><span class="fighter-swatch" id="previewSwatchTwo"></span><span id="previewNameTwo">Frost</span></span>
+          </div>
+        </div>
+
+        <footer class="selector-actions">
+          <button class="selector-cancel" id="cancelSelector" type="button" hidden>Cancel</button>
+          <button class="selector-start" id="startFight" type="button">Start Fight <span aria-hidden="true">→</span></button>
+        </footer>
+      </section>
     </div>
   </body>
 </html>
