@@ -668,7 +668,7 @@ function castVortexRepulse({ ball, opponent, state }) {
     if (item.ownerId === ball.id) continue;
     const px = item.x - ball.x, py = item.y - ball.y;
     if (px * px + py * py > radius * radius) continue;
-    item.vx = -item.vx * 1.35; item.vy = -item.vy * 1.35; item.ownerId = ball.id; item.color = "#4E8A87";
+    item.vx = -item.vx * 1.35; item.vy = -item.vy * 1.35; if (Number.isFinite(item.speed)) item.speed *= 1.35; item.ownerId = ball.id; item.color = "#4E8A87";
     upgradeAbilityStats(state, ball, [
       { key: "repulseDamage", amount: 2, cap: 20 },
       { key: "repulseRadius", amount: 10, cap: 210 }
