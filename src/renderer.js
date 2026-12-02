@@ -10,6 +10,35 @@ const WALL_BASE_COLOR = "#2A2D36";
 const WALL_FLASH_COLOR = "#E5E7EB";
 const IMPACT_BACKGROUND = "#E5E7EB";
 const IMPACT_INK = "#0D0E11";
+const BACKDROP_COLOR = "#101217";
+const BACKDROP_GRID_COLOR = "#13151A";
+const BACKDROP_TICK_COLOR = "#1B1E26";
+const BACKDROP_ORIGIN = -270;
+const BACKDROP_SIZE = 1080;
+const backdropCanvas = typeof document !== "undefined" ? document.createElement("canvas") : null;
+const backdropContext = backdropCanvas?.getContext("2d") || null;
+if (backdropCanvas && backdropContext) {
+  backdropCanvas.width = BACKDROP_SIZE;
+  backdropCanvas.height = BACKDROP_SIZE;
+  backdropContext.fillStyle = BACKDROP_COLOR;
+  backdropContext.fillRect(0, 0, BACKDROP_SIZE, BACKDROP_SIZE);
+  backdropContext.strokeStyle = BACKDROP_GRID_COLOR;
+  backdropContext.lineWidth = 1;
+  backdropContext.beginPath();
+  for (let coordinate = 0; coordinate <= BACKDROP_SIZE; coordinate += 45) {
+    backdropContext.moveTo(coordinate + 0.5, 0);
+    backdropContext.lineTo(coordinate + 0.5, BACKDROP_SIZE);
+    backdropContext.moveTo(0, coordinate + 0.5);
+    backdropContext.lineTo(BACKDROP_SIZE, coordinate + 0.5);
+  }
+  backdropContext.stroke();
+  backdropContext.fillStyle = BACKDROP_TICK_COLOR;
+  for (let x = 0; x <= BACKDROP_SIZE; x += 45) {
+    for (let y = 0; y <= BACKDROP_SIZE; y += 45) {
+      backdropContext.fillRect(x - 2, y - 2, 4, 4);
+    }
+  }
+}
 const weatheringCanvas = typeof document !== "undefined" ? document.createElement("canvas") : null;
 const weatheringContext = weatheringCanvas?.getContext("2d") || null;
 let weatheringOwnerState = null;
@@ -18,6 +47,114 @@ if (weatheringCanvas) {
   weatheringCanvas.height = 540;
 }
 const ELECTRIC_POINTS = [[-0.55, 0.12], [-0.12, -0.48], [0.02, -0.04], [0.5, -0.28], [0.12, 0.12], [0.44, 0.42]];
+const CAMERA_SHAKE = { x: 0, y: 0 };
+
+export function createCameraState(width, height) {
+  return { camX: width * 0.5, camY: height * 0.5, camZoom: 1 };
+}
+
+export function resetCameraState(camera, width, height) {
+  camera.camX = width * 0.5;
+  camera.camY = height * 0.5;
+  camera.camZoom = 1;
+}
+
+function clampCameraAxis(value, lower, upper, center) {
+  return lower <= upper ? Math.max(lower, Math.min(upper, value)) : center;
+}
+
+export function updateCameraState(state, camera, deltaTime) {
+  if (!camera || !state) return;
+  const centerX = state.width * 0.5;
+  const centerY = state.height * 0.5;
+  const dt = Math.max(0, Math.min(Number.isFinite(deltaTime) ? deltaTime : 0, 0.1));
+
+  if (state.introTimer > 0 && !state.winner) {
+    camera.camX = centerX;
+    camera.camY = centerY;
+    camera.camZoom = 1;
+    return;
+  }
+
+  const [one, two] = state.balls;
+  const distance = Math.hypot(two.x - one.x, two.y - one.y);
+  const close = Math.max(0, Math.min(1, (340 - distance) / (340 - 100)));
+  const smoothClose = close * close * (3 - 2 * close);
+  const targetZoom = state.winner ? 1 : 1 + smoothClose * 0.16;
+
+  const bounds = state.arenaBounds || { left: 0, top: 0, right: state.width, bottom: state.height };
+  let targetX = state.winner
+    ? (state.koFocusX ?? centerX)
+    : centerX + ((one.x + two.x) * 0.5 - centerX) * 0.72;
+  let targetY = state.winner
+    ? (state.koFocusY ?? centerY)
+    : centerY + ((one.y + two.y) * 0.5 - centerY) * 0.72;
+
+  const halfViewX = state.width / (2 * targetZoom);
+  const halfViewY = state.height / (2 * targetZoom);
+  targetX = clampCameraAxis(targetX, bounds.left + halfViewX, bounds.right - halfViewX, centerX);
+  targetY = clampCameraAxis(targetY, bounds.top + halfViewY, bounds.bottom - halfViewY, centerY);
+
+  const positionAlpha = 1 - Math.exp(-5.2 * dt);
+  const zoomAlpha = 1 - Math.exp(-3.8 * dt);
+  camera.camX += (targetX - camera.camX) * positionAlpha;
+  camera.camY += (targetY - camera.camY) * positionAlpha;
+  camera.camZoom += (targetZoom - camera.camZoom) * zoomAlpha;
+
+  const halfCurrentX = state.width / (2 * camera.camZoom);
+  const halfCurrentY = state.height / (2 * camera.camZoom);
+  camera.camX = clampCameraAxis(camera.camX, bounds.left + halfCurrentX, bounds.right - halfCurrentX, centerX);
+  camera.camY = clampCameraAxis(camera.camY, bounds.top + halfCurrentY, bounds.bottom - halfCurrentY, centerY);
+}
+
+function applyCameraTransform(context, state, camera, offsetX = 0, offsetY = 0, extraZoom = 1) {
+  const centerX = state.width * 0.5;
+  const centerY = state.height * 0.5;
+  const camX = camera?.camX ?? centerX;
+  const camY = camera?.camY ?? centerY;
+  const zoom = (camera?.camZoom ?? 1) * extraZoom;
+  context.translate(centerX + offsetX, centerY + offsetY);
+  context.scale(zoom, zoom);
+  context.translate(-camX, -camY);
+}
+
+function drawParallaxBackdrop(context, state, camera) {
+  context.fillStyle = BACKDROP_COLOR;
+  context.fillRect(0, 0, state.width, state.height);
+  if (!backdropCanvas) return;
+
+  const centerX = state.width * 0.5;
+  const centerY = state.height * 0.5;
+  const camZoom = camera?.camZoom ?? 1;
+  const parallaxZoom = 1 + (camZoom - 1) * 0.45;
+  const camX = camera?.camX ?? centerX;
+  const camY = camera?.camY ?? centerY;
+  const parallaxX = centerX + (camX - centerX) * 0.45;
+  const parallaxY = centerY + (camY - centerY) * 0.45;
+
+  context.save();
+  context.translate(centerX, centerY);
+  context.scale(parallaxZoom, parallaxZoom);
+  context.translate(-parallaxX, -parallaxY);
+  context.drawImage(backdropCanvas, BACKDROP_ORIGIN, BACKDROP_ORIGIN);
+  context.restore();
+}
+
+function getCameraShake(state) {
+  if (!(state.shakeTimer > 0 && state.shakeStrength > 0)) {
+    CAMERA_SHAKE.x = 0;
+    CAMERA_SHAKE.y = 0;
+    return CAMERA_SHAKE;
+  }
+  const duration = Math.max(0.001, state.shakeDuration || 0.18);
+  const phase = (duration - state.shakeTimer) * 92;
+  const seed = state.shakePhase || 0;
+  CAMERA_SHAKE.x = Math.sin(phase * 1.73 + seed) * state.shakeStrength +
+    Math.sin(phase * 2.91 + seed * 0.53) * state.shakeStrength * 0.28;
+  CAMERA_SHAKE.y = Math.cos(phase * 2.17 + seed * 1.31) * state.shakeStrength * 0.72 +
+    Math.sin(phase * 3.63 + seed * 0.77) * state.shakeStrength * 0.2;
+  return CAMERA_SHAKE;
+}
 
 function drawShockwaveRings(context, x, y, radius, progress, color, magnitude = 1) {
   const fade = Math.max(0, 1 - progress);
@@ -339,7 +476,7 @@ function drawImpactDecals(context, state) {
   }
 }
 
-function drawMonochromeImpactFrame(context, state) {
+function drawMonochromeImpactFrame(context, state, camera) {
   context.setTransform(1, 0, 0, 1, 0, 0);
   context.globalAlpha = 1;
   context.filter = "none";
@@ -349,6 +486,14 @@ function drawMonochromeImpactFrame(context, state) {
   context.fillRect(0, 0, state.width, state.height);
 
   const bounds = state.arenaBounds || { left: 0, top: 0, right: state.width, bottom: state.height };
+  const shake = getCameraShake(state);
+  const koProgress = state.winner
+    ? Math.max(0, Math.min(1, 1 - (state.koSlowRemaining || 0) / 0.85))
+    : 0;
+  const koZoom = state.winner ? 1 + 0.095 * Math.sin(koProgress * Math.PI) : 1;
+  const punchZoom = 1 + 0.025 * Math.max(0, (state.cameraPunchTimer || 0) / 0.12);
+  context.save();
+  applyCameraTransform(context, state, camera, shake.x, shake.y, koZoom * punchZoom);
   const focalX = Math.max(bounds.left, Math.min(bounds.right, state.impactX ?? state.width * 0.5));
   const focalY = Math.max(bounds.top, Math.min(bounds.bottom, state.impactY ?? state.height * 0.5));
 
@@ -373,6 +518,7 @@ function drawMonochromeImpactFrame(context, state) {
   }
 
   drawSegmentedWalls(context, state, true);
+  drawHighSpeedSmears(context, state, true);
   context.save();
   context.filter = "brightness(0)";
   context.globalAlpha = 1;
@@ -400,6 +546,44 @@ function drawMonochromeImpactFrame(context, state) {
   context.globalAlpha = 1;
   context.filter = "none";
   context.lineCap = "butt";
+  context.restore();
+}
+
+function drawHighSpeedSmears(context, state, monochrome = false) {
+  for (let ballIndex = 0; ballIndex < state.balls.length; ballIndex += 1) {
+    const ball = state.balls[ballIndex];
+    const samples = ball.motionSamples;
+    const currentSpeed = Math.hypot(ball.vx, ball.vy);
+    if (!samples || currentSpeed <= ball.baseSpeed * 1.35) continue;
+
+    const sampleCount = Math.min(5, ball.motionSampleCount || 0);
+    let drawn = 0;
+    for (let step = 0; step < sampleCount; step += 1) {
+      const index = (ball.motionSampleCursor - 1 - step + samples.length) % samples.length;
+      const sample = samples[index];
+      if (!sample.active) continue;
+
+      const sampleSpeed = Math.hypot(sample.vx, sample.vy);
+      const ratio = sampleSpeed / Math.max(1, ball.baseSpeed);
+      const stretch = Math.max(1.25, Math.min(1.38, 1.25 + (ratio - 1.35) * 0.08));
+      const alpha = monochrome ? 1 : Math.max(0.05, 0.28 - drawn * (0.23 / 4));
+      const angle = Math.atan2(sample.vy, sample.vx);
+
+      context.save();
+      context.translate(sample.x, sample.y);
+      context.rotate(angle);
+      context.scale(stretch, 0.86);
+      context.globalAlpha = alpha;
+      context.fillStyle = monochrome ? IMPACT_INK : ball.color;
+      context.beginPath();
+      context.arc(0, 0, ball.radius * 0.96, 0, TAU);
+      context.fill();
+      context.restore();
+      drawn += 1;
+      if (drawn >= 5) break;
+    }
+  }
+  context.globalAlpha = 1;
 }
 
 function drawParticleShard(context, particle, ice = false) {
@@ -1178,53 +1362,42 @@ function drawArenaVignette(context, state) {
   context.globalAlpha = 1;
 }
 
-export function renderArena(context, state) {
+export function renderArena(context, state, camera = null) {
   if (state.impactFrameCount > 0) {
-    drawMonochromeImpactFrame(context, state);
+    drawMonochromeImpactFrame(context, state, camera);
     state.impactFrameCount = Math.max(0, state.impactFrameCount - 1);
     return;
   }
 
-  // The arena is fixed at its initialized square resolution; all expensive gradients are cached.
   context.setTransform(1, 0, 0, 1, 0, 0);
   context.globalAlpha = 1;
+  context.filter = "none";
   context.setLineDash([]);
   context.clearRect(0, 0, state.width, state.height);
-  context.fillStyle = ARENA_COLOR;
-  context.fillRect(0, 0, state.width, state.height);
-  drawWeatheringLayer(context, state);
-  drawSuddenDeathBounds(context, state);
-  drawSegmentedWalls(context, state);
-  drawImpactDecals(context, state);
+  drawParallaxBackdrop(context, state, camera);
 
-  let offsetX = 0;
-  let offsetY = 0;
-  if (state.shakeTimer > 0 && state.shakeStrength > 0) {
-    const duration = Math.max(0.001, state.shakeDuration || 0.18);
-    const phase = (duration - state.shakeTimer) * 92;
-    const seed = state.shakePhase || 0;
-    offsetX = Math.sin(phase * 1.73 + seed) * state.shakeStrength +
-      Math.sin(phase * 2.91 + seed * 0.53) * state.shakeStrength * 0.28;
-    offsetY = Math.cos(phase * 2.17 + seed * 1.31) * state.shakeStrength * 0.72 +
-      Math.sin(phase * 3.63 + seed * 0.77) * state.shakeStrength * 0.2;
-    context.translate(offsetX, offsetY);
-  }
-
+  const shake = getCameraShake(state);
   const koProgress = state.winner
     ? Math.max(0, Math.min(1, 1 - (state.koSlowRemaining || 0) / 0.85))
     : 0;
   const koZoom = state.winner ? 1 + 0.095 * Math.sin(koProgress * Math.PI) : 1;
   const punchZoom = 1 + 0.025 * Math.max(0, (state.cameraPunchTimer || 0) / 0.12);
-  const zoom = Math.max(1, koZoom * punchZoom);
-  if (zoom > 1.001) {
-    const focusX = state.winner ? (state.koFocusX ?? state.width * 0.5) : state.width * 0.5;
-    const focusY = state.winner ? (state.koFocusY ?? state.height * 0.5) : state.height * 0.5;
-    context.translate(focusX, focusY);
-    context.scale(zoom, zoom);
-    context.translate(-focusX, -focusY);
-  }
+
+  context.save();
+  applyCameraTransform(context, state, camera, shake.x, shake.y, koZoom * punchZoom);
+
+  const bounds = state.arenaBounds || { left: 0, top: 0, right: state.width, bottom: state.height };
+  context.globalAlpha = 0.82;
+  context.fillStyle = ARENA_COLOR;
+  context.fillRect(bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top);
+  context.globalAlpha = 1;
+  drawWeatheringLayer(context, state);
+  drawSuddenDeathBounds(context, state);
+  drawSegmentedWalls(context, state);
+  drawImpactDecals(context, state);
 
   drawTrails(context, state);
+  drawHighSpeedSmears(context, state, false);
   drawImpactParticles(context, state);
   drawAbilityEffects(context, state);
   drawNewEntities(context, state);
@@ -1239,9 +1412,11 @@ export function renderArena(context, state) {
   drawFloatingText(context, state);
   drawKoShards(context, state);
   drawFaceoffIntro(context, state);
+  context.restore();
 
   context.setTransform(1, 0, 0, 1, 0, 0);
   context.globalAlpha = 1;
+  context.filter = "none";
   context.setLineDash([]);
   drawCombatBanner(context, state);
   drawArenaVignette(context, state);

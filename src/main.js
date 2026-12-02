@@ -2,8 +2,15 @@ import {
   FIXED_STEP,
   createInitialState,
   stepSimulation
-} from "./physics.js?v=24";
-import { createHudCache, renderArena, renderHud } from "./renderer.js?v=21";
+} from "./physics.js?v=25";
+import {
+  createCameraState,
+  createHudCache,
+  renderArena,
+  renderHud,
+  resetCameraState,
+  updateCameraState
+} from "./renderer.js?v=22";
 import { ARCHETYPES, getAbilityHudStat, getArchetype } from "./abilities.js?v=12";
 import { createAudioController, getAudioStream } from "./audio.js?v=7";
 import { createMatchRecorder } from "./recorder.js?v=4";
@@ -86,6 +93,7 @@ let speedIndex = 1;
 let paused = false;
 let selectorWasPaused = false;
 let state = createInitialState(canvas.width, canvas.height, selectedFighters.one, selectedFighters.two);
+const cameraState = createCameraState(canvas.width, canvas.height);
 let gameStarted = false;
 let selectorWasRunning = false;
 let accumulator = 0;
@@ -317,9 +325,10 @@ function renderRoster() {
     "Choose a fighter for " + (activeSlot === "one" ? "Player 01" : "Player 02");
 }
 
-function draw() {
+function draw(deltaTime = 0) {
+  updateCameraState(state, cameraState, deltaTime);
   updateAbilityStatLabels();
-  renderArena(context, state);
+  renderArena(context, state, cameraState);
   const impactActive = state.vignetteTimer > 0;
   if (impactActive !== vignetteClassActive) {
     elements.arenaFrame.classList.toggle("is-impacting", impactActive);
@@ -387,6 +396,7 @@ function startFight() {
     selectedFighters.one,
     selectedFighters.two
   );
+  resetCameraState(cameraState, canvas.width, canvas.height);
   state.audioEvents.push({ type: "faceoff-start", id: state.nextAudioEventId++ });
   recorder.updateMatchNames(state.balls[0].name, state.balls[1].name);
   gameStarted = true;
@@ -549,7 +559,7 @@ function animate(timestamp) {
   }
   state.audioEvents.length = 0;
 
-  draw();
+  draw(frameDelta);
   scheduleKoRecordingStop();
   requestAnimationFrame(animate);
 }

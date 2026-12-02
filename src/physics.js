@@ -46,6 +46,29 @@ const CAST_POP_DURATION = 0.2;
 const WALL_SEGMENTS_PER_SIDE = 8;
 const WALL_SEGMENT_COUNT = WALL_SEGMENTS_PER_SIDE * 4;
 const WEATHERING_STAMP_COUNT = 72;
+const MOTION_SAMPLE_COUNT = 6;
+const MOTION_SAMPLE_THRESHOLD = 1.35;
+
+function createMotionSampleRing() {
+  const samples = new Array(MOTION_SAMPLE_COUNT);
+  for (let index = 0; index < MOTION_SAMPLE_COUNT; index += 1) {
+    samples[index] = { x: 0, y: 0, vx: 0, vy: 0, active: false };
+  }
+  return samples;
+}
+
+function recordMotionSample(ball) {
+  const samples = ball.motionSamples;
+  if (!samples) return;
+  const sample = samples[ball.motionSampleCursor];
+  sample.x = ball.x;
+  sample.y = ball.y;
+  sample.vx = ball.vx;
+  sample.vy = ball.vy;
+  sample.active = Math.hypot(ball.vx, ball.vy) > ball.baseSpeed * MOTION_SAMPLE_THRESHOLD;
+  ball.motionSampleCursor = (ball.motionSampleCursor + 1) % MOTION_SAMPLE_COUNT;
+  ball.motionSampleCount = Math.min(MOTION_SAMPLE_COUNT, ball.motionSampleCount + 1);
+}
 
 function createWallSegmentState() {
   const segments = new Array(WALL_SEGMENT_COUNT);
@@ -427,6 +450,9 @@ function makeBall(id, x, y, archetypeId) {
     maxHp: archetype.maxHp,
     baseSpeed: archetype.baseSpeed,
     baseMovementSpeed: archetype.baseSpeed,
+    motionSamples: createMotionSampleRing(),
+    motionSampleCursor: 0,
+    motionSampleCount: 0,
     color: archetype.color,
     outline: archetype.outline,
     scaleX: 1,
@@ -1419,6 +1445,9 @@ export function stepSimulation(
   }
   for (const clone of state.clones) clampEntityToArena(clone, state.arenaBounds);
   for (const node of state.staticNodes) clampEntityToArena(node, state.arenaBounds);
+  for (let index = 0; index < state.balls.length; index += 1) {
+    recordMotionSample(state.balls[index]);
+  }
   updateTransientVisuals(state, dt);
 }
 
