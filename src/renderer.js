@@ -5,6 +5,18 @@ const TEXT_COLOR = "#F0F1F3";
 const TAU = Math.PI * 2;
 const VIGNETTE_CACHE = new WeakMap();
 const SHARD_POINTS = [[-0.52, -0.22], [0.36, -0.5], [0.18, 0.04], [0.48, 0.34], [-0.24, 0.52]];
+const WALL_SEGMENTS_PER_SIDE = 8;
+const WALL_BASE_COLOR = "#2A2D36";
+const WALL_FLASH_COLOR = "#E5E7EB";
+const IMPACT_BACKGROUND = "#E5E7EB";
+const IMPACT_INK = "#0D0E11";
+const weatheringCanvas = typeof document !== "undefined" ? document.createElement("canvas") : null;
+const weatheringContext = weatheringCanvas?.getContext("2d") || null;
+let weatheringOwnerState = null;
+if (weatheringCanvas) {
+  weatheringCanvas.width = 540;
+  weatheringCanvas.height = 540;
+}
 const ELECTRIC_POINTS = [[-0.55, 0.12], [-0.12, -0.48], [0.02, -0.04], [0.5, -0.28], [0.12, 0.12], [0.44, 0.42]];
 
 function drawShockwaveRings(context, x, y, radius, progress, color, magnitude = 1) {
@@ -327,6 +339,69 @@ function drawImpactDecals(context, state) {
   }
 }
 
+function drawMonochromeImpactFrame(context, state) {
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.globalAlpha = 1;
+  context.filter = "none";
+  context.setLineDash([]);
+  context.clearRect(0, 0, state.width, state.height);
+  context.fillStyle = IMPACT_BACKGROUND;
+  context.fillRect(0, 0, state.width, state.height);
+
+  const bounds = state.arenaBounds || { left: 0, top: 0, right: state.width, bottom: state.height };
+  const focalX = Math.max(bounds.left, Math.min(bounds.right, state.impactX ?? state.width * 0.5));
+  const focalY = Math.max(bounds.top, Math.min(bounds.bottom, state.impactY ?? state.height * 0.5));
+
+  for (let index = 0; index < 12; index += 1) {
+    const angle = index * TAU / 12 - 0.19;
+    const dx = Math.cos(angle);
+    const dy = Math.sin(angle);
+    let edgeDistance = Infinity;
+    if (dx > 0.0001) edgeDistance = Math.min(edgeDistance, (bounds.right - focalX) / dx);
+    else if (dx < -0.0001) edgeDistance = Math.min(edgeDistance, (bounds.left - focalX) / dx);
+    if (dy > 0.0001) edgeDistance = Math.min(edgeDistance, (bounds.bottom - focalY) / dy);
+    else if (dy < -0.0001) edgeDistance = Math.min(edgeDistance, (bounds.top - focalY) / dy);
+    if (!Number.isFinite(edgeDistance) || edgeDistance <= 0) continue;
+    const startDistance = 20 + (index % 3) * 7;
+    context.beginPath();
+    context.moveTo(focalX + dx * startDistance, focalY + dy * startDistance);
+    context.lineTo(focalX + dx * edgeDistance, focalY + dy * edgeDistance);
+    context.strokeStyle = IMPACT_INK;
+    context.lineWidth = index % 4 === 0 ? 3.4 : index % 2 === 0 ? 2.2 : 1.25;
+    context.lineCap = "square";
+    context.stroke();
+  }
+
+  drawSegmentedWalls(context, state, true);
+  context.save();
+  context.filter = "brightness(0)";
+  context.globalAlpha = 1;
+  drawProjectiles(context, state);
+  for (let index = 0; index < state.balls.length; index += 1) {
+    drawBall(context, state.balls[index], state.balls[1 - index], state, true);
+  }
+  context.restore();
+
+  context.strokeStyle = IMPACT_INK;
+  context.lineWidth = 3;
+  context.strokeRect(
+    bounds.left + 1.5, bounds.top + 1.5,
+    Math.max(0, bounds.right - bounds.left - 3),
+    Math.max(0, bounds.bottom - bounds.top - 3)
+  );
+
+  context.fillStyle = IMPACT_BACKGROUND;
+  context.font = "800 20px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  for (const ball of state.balls) {
+    context.fillText(String(Math.ceil(ball.hp)), ball.x, ball.y + 1);
+  }
+  context.globalAlpha = 1;
+  context.filter = "none";
+  context.lineCap = "butt";
+}
+
 function drawParticleShard(context, particle, ice = false) {
   const cosine = Math.cos(particle.rotation || 0);
   const sine = Math.sin(particle.rotation || 0);
@@ -433,6 +508,100 @@ function drawFloatingText(context, state) {
   }
   context.globalAlpha = 1;
   context.lineWidth = 1;
+}
+
+function drawSegmentedWalls(context, state, monochrome = false) {
+  const bounds = state.arenaBounds || { left: 0, top: 0, right: state.width, bottom: state.height };
+  const segments = state.wallSegments;
+  if (!segments) return;
+  const wallColor = monochrome ? IMPACT_INK : WALL_BASE_COLOR;
+  const gap = 1;
+
+  for (let side = 0; side < 4; side += 1) {
+    const horizontal = side === 0 || side === 2;
+    const span = horizontal ? bounds.right - bounds.left : bounds.bottom - bounds.top;
+    const segmentSpan = span / WALL_SEGMENTS_PER_SIDE;
+    for (let localIndex = 0; localIndex < WALL_SEGMENTS_PER_SIDE; localIndex += 1) {
+      const segment = segments[side * WALL_SEGMENTS_PER_SIDE + localIndex];
+      const recoil = monochrome ? 0 : Math.max(0, Math.min(5, segment.recoil || 0));
+      const x = horizontal
+        ? bounds.left + localIndex * segmentSpan + gap
+        : side === 1 ? bounds.right - 8 : bounds.left - recoil;
+      const y = horizontal
+        ? side === 0 ? bounds.top - recoil : bounds.bottom - 8
+        : bounds.top + localIndex * segmentSpan + gap;
+      const width = horizontal ? Math.max(0, segmentSpan - gap * 2) : 8 + recoil;
+      const height = horizontal ? 8 + recoil : Math.max(0, segmentSpan - gap * 2);
+
+      context.fillStyle = wallColor;
+      context.globalAlpha = 1;
+      context.fillRect(x, y, width, height);
+      if (!monochrome && segment.flash > 0) {
+        context.globalAlpha = Math.max(0, Math.min(1, segment.flash));
+        context.fillStyle = WALL_FLASH_COLOR;
+        context.fillRect(x, y, width, height);
+      }
+    }
+  }
+  context.globalAlpha = 1;
+}
+
+function drawWeatheringLayer(context, state) {
+  if (!weatheringCanvas || !weatheringContext) return;
+  if (weatheringOwnerState !== state) {
+    weatheringContext.setTransform(1, 0, 0, 1, 0, 0);
+    weatheringContext.clearRect(0, 0, weatheringCanvas.width, weatheringCanvas.height);
+    weatheringOwnerState = state;
+  }
+
+  // Slowly fade the persistent layer so repeated hits never form opaque floor mud.
+  weatheringContext.globalAlpha = 0.0018;
+  weatheringContext.fillStyle = ARENA_COLOR;
+  weatheringContext.fillRect(0, 0, weatheringCanvas.width, weatheringCanvas.height);
+  weatheringContext.globalAlpha = 1;
+
+  const stamps = state.weatheringStamps;
+  if (stamps) {
+    for (let index = 0; index < stamps.length; index += 1) {
+      const stamp = stamps[index];
+      if (!stamp.active) continue;
+      weatheringContext.save();
+      weatheringContext.translate(stamp.x, stamp.y);
+      weatheringContext.rotate(stamp.angle || 0);
+      weatheringContext.fillStyle = stamp.color || "#737B87";
+      weatheringContext.strokeStyle = stamp.color || "#737B87";
+      weatheringContext.globalAlpha = Math.max(0.04, Math.min(0.08, stamp.alpha || 0.055));
+
+      if (stamp.type === "streak") {
+        weatheringContext.beginPath();
+        weatheringContext.ellipse(0, 0, stamp.length * 0.5, stamp.width * 0.52, 0, 0, TAU);
+        weatheringContext.fill();
+      } else if (stamp.type === "zone") {
+        weatheringContext.lineWidth = 1.6;
+        weatheringContext.beginPath();
+        weatheringContext.arc(0, 0, Math.max(8, stamp.radius || stamp.length * 0.5), 0.18, Math.PI * 1.86);
+        weatheringContext.stroke();
+        weatheringContext.globalAlpha *= 0.42;
+        weatheringContext.beginPath();
+        weatheringContext.arc(0, 0, Math.max(5, (stamp.radius || stamp.length * 0.5) * 0.76), 0, TAU);
+        weatheringContext.fill();
+      } else {
+        weatheringContext.beginPath();
+        weatheringContext.ellipse(0, 0, stamp.length * 0.38, stamp.width * 0.72, 0, 0, TAU);
+        weatheringContext.fill();
+        weatheringContext.globalAlpha *= 0.48;
+        weatheringContext.beginPath();
+        weatheringContext.arc(-stamp.length * 0.24, -stamp.width * 0.65, stamp.width * 0.38, 0, TAU);
+        weatheringContext.arc(stamp.length * 0.31, stamp.width * 0.42, stamp.width * 0.3, 0, TAU);
+        weatheringContext.fill();
+      }
+      weatheringContext.restore();
+      stamp.active = false;
+    }
+  }
+
+  weatheringContext.globalAlpha = 1;
+  context.drawImage(weatheringCanvas, 0, 0, state.width, state.height);
 }
 
 function drawSuddenDeathBounds(context, state) {
@@ -891,7 +1060,7 @@ function drawFaceoffIntro(context, state) {
   context.lineCap = "butt";
 }
 
-function drawBall(context, ball, opponent, state) {
+function drawBall(context, ball, opponent, state, monochrome = false) {
   const castProgress = ball.castPulseTimer > 0
     ? 1 - ball.castPulseTimer / 0.2 : 1;
   const castScale = ball.castPulseTimer > 0
@@ -904,7 +1073,7 @@ function drawBall(context, ball, opponent, state) {
   context.rotate(ball.squashAngle || 0);
   context.scale(scaleX, scaleY);
   context.translate(-ball.x, -ball.y);
-  context.globalAlpha = ball.status.phaseTimer > 0 ? 0.35 : 1;
+  context.globalAlpha = monochrome ? 1 : ball.status.phaseTimer > 0 ? 0.35 : 1;
 
   context.beginPath();
   context.arc(ball.x, ball.y, ball.radius, 0, TAU);
@@ -1010,6 +1179,12 @@ function drawArenaVignette(context, state) {
 }
 
 export function renderArena(context, state) {
+  if (state.impactFrameCount > 0) {
+    drawMonochromeImpactFrame(context, state);
+    state.impactFrameCount = Math.max(0, state.impactFrameCount - 1);
+    return;
+  }
+
   // The arena is fixed at its initialized square resolution; all expensive gradients are cached.
   context.setTransform(1, 0, 0, 1, 0, 0);
   context.globalAlpha = 1;
@@ -1017,7 +1192,9 @@ export function renderArena(context, state) {
   context.clearRect(0, 0, state.width, state.height);
   context.fillStyle = ARENA_COLOR;
   context.fillRect(0, 0, state.width, state.height);
+  drawWeatheringLayer(context, state);
   drawSuddenDeathBounds(context, state);
+  drawSegmentedWalls(context, state);
   drawImpactDecals(context, state);
 
   let offsetX = 0;

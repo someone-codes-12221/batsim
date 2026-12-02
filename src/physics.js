@@ -43,6 +43,88 @@ const KO_SLOW_DURATION = 0.85;
 const KO_SHARD_COUNT = 24;
 const SQUASH_DURATION = 0.12;
 const CAST_POP_DURATION = 0.2;
+const WALL_SEGMENTS_PER_SIDE = 8;
+const WALL_SEGMENT_COUNT = WALL_SEGMENTS_PER_SIDE * 4;
+const WEATHERING_STAMP_COUNT = 72;
+
+function createWallSegmentState() {
+  const segments = new Array(WALL_SEGMENT_COUNT);
+  for (let index = 0; index < WALL_SEGMENT_COUNT; index += 1) {
+    segments[index] = { recoil: 0, flash: 0, velocity: 0 };
+  }
+  return segments;
+}
+
+function createWeatheringStampPool() {
+  const stamps = new Array(WEATHERING_STAMP_COUNT);
+  for (let index = 0; index < WEATHERING_STAMP_COUNT; index += 1) {
+    stamps[index] = {
+      active: false, x: 0, y: 0, angle: 0, length: 0, width: 0,
+      radius: 0, color: "#737B87", alpha: 0.055, type: "impact"
+    };
+  }
+  return stamps;
+}
+
+function queueWeatheringStamp(state, x, y, angle, length, width, color, type = "impact", radius = 0) {
+  const stamps = state.weatheringStamps;
+  if (!stamps || stamps.length === 0 || !Number.isFinite(x) || !Number.isFinite(y)) return;
+  const cursor = state.weatheringStampCursor || 0;
+  const stamp = stamps[cursor];
+  stamp.active = true;
+  stamp.x = x;
+  stamp.y = y;
+  stamp.angle = Number.isFinite(angle) ? angle : 0;
+  stamp.length = Math.max(4, length || 12);
+  stamp.width = Math.max(1.5, width || 5);
+  stamp.radius = Math.max(0, radius || 0);
+  stamp.color = color || "#737B87";
+  stamp.alpha = 0.04 + (cursor % 7) * (0.04 / 6);
+  stamp.type = type;
+  state.weatheringStampCursor = (cursor + 1) % stamps.length;
+}
+
+function triggerImpactFrame(state, x, y, frames, hitStop) {
+  state.impactFrameCount = Math.max(state.impactFrameCount || 0, frames);
+  state.impactX = x;
+  state.impactY = y;
+  state.hitStopTimer = Math.max(state.hitStopTimer || 0, hitStop);
+}
+
+function applyWallSegmentImpact(state, side, position, impactSpeed) {
+  const bounds = state.arenaBounds;
+  const horizontal = side === 0 || side === 2;
+  const start = horizontal ? bounds.left : bounds.top;
+  const span = Math.max(1, horizontal ? bounds.right - bounds.left : bounds.bottom - bounds.top);
+  const fraction = Math.max(0, Math.min(0.999999, (position - start) / span));
+  const segmentIndex = Math.min(WALL_SEGMENTS_PER_SIDE - 1, Math.floor(fraction * WALL_SEGMENTS_PER_SIDE));
+  const force = 3 + Math.max(0, Math.min(2, ((impactSpeed || 0) - 150) / 250 * 2));
+
+  for (let offset = -1; offset <= 1; offset += 1) {
+    const index = segmentIndex + offset;
+    if (index < 0 || index >= WALL_SEGMENTS_PER_SIDE) continue;
+    const segment = state.wallSegments[side * WALL_SEGMENTS_PER_SIDE + index];
+    const spill = offset === 0 ? 1 : 0.35;
+    segment.recoil = Math.min(5, segment.recoil + force * spill * 0.55);
+    segment.velocity = Math.max(-160, Math.min(160, segment.velocity + force * spill * 30));
+    segment.flash = Math.min(1, segment.flash + spill);
+  }
+}
+
+function updateWallSegments(state, dt) {
+  const segments = state.wallSegments;
+  if (!segments) return;
+  for (let index = 0; index < WALL_SEGMENT_COUNT; index += 1) {
+    const segment = segments[index];
+    segment.velocity += (-segment.recoil * 1000 - segment.velocity * 64) * dt;
+    segment.recoil = Math.max(0, Math.min(5, segment.recoil + segment.velocity * dt));
+    segment.flash = Math.max(0, segment.flash - dt * 7.2);
+    if (segment.recoil < 0.015 && Math.abs(segment.velocity) < 0.45) {
+      segment.recoil = 0;
+      segment.velocity = 0;
+    }
+  }
+}
 
 function triggerSquash(ball, normalX, normalY) {
   ball.squashAngle = Math.atan2(normalY, normalX);
@@ -176,6 +258,7 @@ function createImpactDecal(state, x, y, angle, length, width, life, type) {
 
 function spawnSkidDecal(state, x, y, angle, force = 1, duration = 2.1) {
   const length = (25 + Math.random() * 22) * Math.min(1.8, force);
+  queueWeatheringStamp(state, x, y, angle, length, 5 + force * 2, "#626B78", "streak");
   createImpactDecal(
     state, x + (Math.random() - 0.5) * 8, y + (Math.random() - 0.5) * 8,
     angle + (Math.random() - 0.5) * 0.16, length,
@@ -247,6 +330,7 @@ function beginKnockout(state, defeated) {
   state.koSlowRemaining = KO_SLOW_DURATION;
   state.koFocusX = defeated.x;
   state.koFocusY = defeated.y;
+  triggerImpactFrame(state, defeated.x, defeated.y, 3, 0.06);
   triggerImpactCamera(state, 6, 0.2);
   for (let mark = 0; mark < 3; mark += 1) {
     spawnSkidDecal(state, defeated.x, defeated.y, mark * Math.PI * 2 / 3, 1.45, 2.8);
@@ -288,6 +372,13 @@ function dealDamage(state, attacker, target, amount, heavy = false, damageType =
     const textColor = damageType === "shield" ? "#C9974A"
       : damageType === "ability" ? "#D96B6B" : "#E5E7EB";
     target.status.hitFlashTimer = 0.075;
+    const impactAngle = Math.atan2(attacker?.vy || 0, attacker?.vx || 0) + Math.PI;
+    queueWeatheringStamp(
+      state, target.x, target.y, impactAngle,
+      20 + Math.min(24, applied * 1.2), 9 + Math.min(8, applied * 0.45),
+      attacker?.color || target.color, "impact"
+    );
+    if (applied >= 20) triggerImpactFrame(state, target.x, target.y, 2, 0.05);
     spawnCombatText(
       state, target.x, target.y - target.radius - 8,
       "-" + Math.ceil(applied), textColor, heavyDamage
@@ -372,6 +463,7 @@ function makeBall(id, x, y, archetypeId) {
       knockbackSpeed: 0,
       telegraphTimer: 0,
       dashTimer: 0,
+      weatheringTimer: 0,
       radiusBonus: 0,
       contactDamageBonus: 0,
       tether: null,
@@ -469,6 +561,12 @@ export function createInitialState(
     suddenDeathActive: false,
     arenaInset: 0,
     arenaBounds: { left: 0, top: 0, right: width, bottom: height },
+    wallSegments: createWallSegmentState(),
+    weatheringStamps: createWeatheringStampPool(),
+    weatheringStampCursor: 0,
+    impactFrameCount: 0,
+    impactX: width * 0.5,
+    impactY: height * 0.5,
     damageMultiplier: 1,
     koStarted: false,
     koJustStarted: false,
@@ -594,6 +692,10 @@ function resolveWallCollision(ball, width, height, state) {
   }
 
   if (bounced) {
+    if (normalY === 1) applyWallSegmentImpact(state, 0, ball.x, impactSpeed);
+    else if (normalY === -1) applyWallSegmentImpact(state, 2, ball.x, impactSpeed);
+    if (normalX === -1) applyWallSegmentImpact(state, 1, ball.y, impactSpeed);
+    else if (normalX === 1) applyWallSegmentImpact(state, 3, ball.y, impactSpeed);
     if (impactSpeed >= 225) spawnWallScratches(state, ball, normalX, normalY);
     triggerSquash(ball, normalX || 0, normalY || 0);
     getArchetype(ball.archetypeId).hooks.onWallBounce({ ball, state });
@@ -724,19 +826,23 @@ function updateProjectiles(state, dt, width, height) {
       let bounced = false;
       if (projectile.x - projectile.radius < bounds.left) {
         projectile.x = bounds.left + projectile.radius;
+        applyWallSegmentImpact(state, 3, projectile.y, Math.hypot(projectile.vx, projectile.vy));
         projectile.vx = Math.abs(projectile.vx);
         bounced = true;
       } else if (projectile.x + projectile.radius > bounds.right) {
         projectile.x = bounds.right - projectile.radius;
+        applyWallSegmentImpact(state, 1, projectile.y, Math.hypot(projectile.vx, projectile.vy));
         projectile.vx = -Math.abs(projectile.vx);
         bounced = true;
       }
       if (projectile.y - projectile.radius < bounds.top) {
         projectile.y = bounds.top + projectile.radius;
+        applyWallSegmentImpact(state, 0, projectile.x, Math.hypot(projectile.vx, projectile.vy));
         projectile.vy = Math.abs(projectile.vy);
         bounced = true;
       } else if (projectile.y + projectile.radius > bounds.bottom) {
         projectile.y = bounds.bottom - projectile.radius;
+        applyWallSegmentImpact(state, 2, projectile.x, Math.hypot(projectile.vx, projectile.vy));
         projectile.vy = -Math.abs(projectile.vy);
         bounced = true;
       }
@@ -1036,6 +1142,11 @@ function updateClones(state, dt, width, height) {
 }
 
 function updateKnockoutSequence(state, simulationDelta, realDelta) {
+  if (state.hitStopTimer > 0) {
+    const stopDelta = Number.isFinite(realDelta) ? Math.max(0, realDelta) : Math.max(0, simulationDelta || 0);
+    state.hitStopTimer = Math.max(0, state.hitStopTimer - stopDelta);
+    if (state.hitStopTimer > 0) return;
+  }
   if (!state.koStarted || state.koOverlayReady) return;
   if (state.koJustStarted) {
     state.koJustStarted = false;
@@ -1103,6 +1214,7 @@ export function stepSimulation(
 
   const dt = Math.min(deltaTime, 0.05);
   const realDt = Math.max(0, Math.min(Number.isFinite(realDeltaTime) ? realDeltaTime : dt, 0.1));
+  updateWallSegments(state, dt);
   if (state.winner) {
     updateKnockoutSequence(state, dt, realDt);
     return;
@@ -1142,13 +1254,35 @@ export function stepSimulation(
     const beforeHp = state.balls[1 - index].hp;
     const beforeSelfHp = ball.hp;
     const beforeCooldowns = ball.abilities.map((ability) => ability.cooldownRemaining);
+    const effectsBefore = state.effects.length;
+    const wellsBefore = state.gravityWells.length;
     updateAbilities(ball, state.balls[1 - index], state, dt);
     const target = state.balls[1 - index];
+    for (let effectIndex = effectsBefore; effectIndex < state.effects.length; effectIndex += 1) {
+      const effect = state.effects[effectIndex];
+      if (effect && Number.isFinite(effect.x) && Number.isFinite(effect.y)) {
+        queueWeatheringStamp(
+          state, effect.x, effect.y, 0,
+          (effect.radius || 34) * 1.35, 4,
+          ball.color, "zone", effect.radius || 34
+        );
+      }
+    }
+    for (let wellIndex = wellsBefore; wellIndex < state.gravityWells.length; wellIndex += 1) {
+      const well = state.gravityWells[wellIndex];
+      queueWeatheringStamp(state, well.x, well.y, 0, 0, 3, well.color || ball.color, "zone", well.radius);
+    }
     if (target.hp < beforeHp) {
       const damage = beforeHp - target.hp;
       target.status.hitFlashTimer = 0.075;
       spawnCombatText(state, target.x, target.y - target.radius - 8, "-" + Math.ceil(damage), "#D96B6B", damage >= 10);
       spawnImpactParticles(state, target.x, target.y, "#D6D9DE", 9, 1.2, ball, target);
+      queueWeatheringStamp(
+        state, target.x, target.y, Math.atan2(ball.vy, ball.vx) + Math.PI,
+        22 + Math.min(24, damage * 1.1), 10 + Math.min(8, damage * 0.4),
+        ball.color, "impact"
+      );
+      if (damage >= 20) triggerImpactFrame(state, target.x, target.y, 2, 0.05);
       state.hitStopTimer = Math.max(state.hitStopTimer, 0.045);
       triggerImpactCamera(state, 3.8, 0.12);
       emitAudio(state, ball.archetypeId === "titan" ? "shockwave" : "ability-hit");
@@ -1168,6 +1302,26 @@ export function stepSimulation(
         const id = ball.abilities[i].id;
         if (ball.stats) ball.stats.abilitiesCast += 1;
         triggerCastPop(ball, id);
+        const movementAngle = Math.atan2(ball.vy, ball.vx);
+        if (id === "dash" || id === "reckless-slam" || id === "blink-strike" || id === "recoil-dash") {
+          queueWeatheringStamp(
+            state, ball.x, ball.y, movementAngle,
+            42 + Math.min(22, Math.hypot(ball.vx, ball.vy) * 0.045),
+            5.5, ball.color, "streak"
+          );
+        }
+        if (
+          id === "nova" || id === "shockwave" || id === "detonate" ||
+          id === "gravity-well" || id === "flare-up" || id === "reckless-slam" ||
+          id === "blood-boil" || id === "repulse"
+        ) {
+          const zoneTarget = id === "gravity-well" ? target : ball;
+          queueWeatheringStamp(
+            state, zoneTarget.x, zoneTarget.y, 0,
+            82, 3.5, ball.color, "zone",
+            id === "nova" ? 62 : id === "gravity-well" ? 48 : 42
+          );
+        }
         const sound = ball.archetypeId === "volt" ? "arc-zap"
           : ball.archetypeId === "phantom" ? "phantom-whoosh"
             : ball.archetypeId === "vortex" ? "vortex-hum"
@@ -1221,6 +1375,20 @@ export function stepSimulation(
     const ball = state.balls[index];
     updateAbilityAmbientParticles(state, ball, state.balls[1 - index], dt);
     updateBallAnimations(ball, dt);
+    const weatheringMotion = ball.status.dashTimer > 0 ||
+      ball.status.phantomLungeTimer > 0 || ball.status.surgeTimer > 0;
+    if (weatheringMotion) {
+      ball.status.weatheringTimer = Math.max(0, ball.status.weatheringTimer - dt);
+      if (ball.status.weatheringTimer <= 0) {
+        queueWeatheringStamp(
+          state, ball.x, ball.y, Math.atan2(ball.vy, ball.vx),
+          34, 4.5, ball.color, "streak"
+        );
+        ball.status.weatheringTimer = 0.11;
+      }
+    } else {
+      ball.status.weatheringTimer = 0;
+    }
     ball.status.hitFlashTimer = Math.max(0, ball.status.hitFlashTimer - dt);
     const trailLimit = ball.status.dashTimer > 0 ? DASH_TRAIL_LENGTH : TRAIL_LENGTH;
     if (ball.status.trail.length >= trailLimit) ball.status.trail.splice(0, ball.status.trail.length - trailLimit + 1);
