@@ -1010,7 +1010,9 @@ function updateProjectiles(state, dt, width, height) {
         applySlow(target, projectile.slowMultiplier, projectile.slowDuration);
       }
       spawnImpactParticles(state, target.x, target.y, "#A8C0D3", 7, 1, owner, target);
-      emitAudio(state, projectile.type === "siphon" ? "pulse" : "crystal");
+      emitAudio(state, projectile.type === "siphon"
+        ? "siphon-hit"
+        : projectile.type === "shard" ? "frost-hit" : "crystal");
       updateCombatWinner(state);
       state.projectiles.splice(index, 1);
     }
