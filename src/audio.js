@@ -162,7 +162,7 @@ export function createAudioController() {
     if (typeof onChunk !== "function") throw new TypeError("A PCM audio callback is required.");
     stopPcmRecording();
 
-    const processor = audioCtx.createScriptProcessor(2048, 2, 2);
+    const processor = audioCtx.createScriptProcessor(1024, 2, 2);
     const silentGain = audioCtx.createGain();
     silentGain.gain.value = 0;
     processor.onaudioprocess = (event) => {

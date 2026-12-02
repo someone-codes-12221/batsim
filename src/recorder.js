@@ -165,7 +165,7 @@ async function createWebCodecsSession(width, height, sampleRate) {
     padAudioToVideoDuration() {
       const requiredFrames = Math.round(session.frameIndex * sampleRate / VIDEO_FPS);
       while (!session.error && session.totalAudioFrames < requiredFrames) {
-        const count = Math.min(2048, requiredFrames - session.totalAudioFrames);
+        const count = Math.min(1024, requiredFrames - session.totalAudioFrames);
         session.pushAudio(new Float32Array(count), new Float32Array(count));
       }
     },
