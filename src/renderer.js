@@ -1609,12 +1609,13 @@ function drawAbilityReactiveHardware(context, ball, opponent, state) {
     case "orbit": {
       const effect = ball.abilities[0]?.effect;
       const count = Math.max(2, Math.min(4, ball.abilityStats.bladeCount || 2));
+      const boosted = (ball.abilityStats.bladeSpinBoostTimer || 0) > 0;
       const spin = effect?.spin || state.elapsed * 1.4;
       context.strokeStyle = "#34484A"; context.lineWidth = 2;
       context.beginPath(); context.arc(0, 0, r + 12, 0, TAU); context.stroke();
       for (let i = 0; i < count; i += 1) {
         const a = spin + i * TAU / count;
-        const out = r + 12 + (effect?.boost > 0 ? 7 : 0);
+        const out = r + 12 + (boosted ? 7 : 0);
         context.save(); context.translate(Math.cos(a) * out, Math.sin(a) * out); context.rotate(a + spin * 0.45);
         context.fillStyle = "#4D6669"; context.strokeStyle = "#91AAAB"; context.lineWidth = 1.2;
         context.beginPath();

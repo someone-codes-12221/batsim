@@ -92,7 +92,7 @@ export function createAbilityStats(archetypeId) {
     case "reaper": return { slashDamage: 6, slashRadius: 121, slashHits: 0, executeMissingRatio: 0.36, executeHits: 0 };
     case "prism": return { beamDamage: 9, beamWidth: 5, beamHits: 0, splitDamage: 5 };
     case "chrono": return { dilationDamage: 2, dilationTicks: 0, rewindUses: 0 };
-    case "orbit": return { bladeCount: 2, bladeDamage: 3, bladeHits: 0, magPullStrength: 420 };
+    case "orbit": return { bladeCount: 2, bladeDamage: 3, bladeHits: 0, magPullStrength: 420, bladeSpinBoostTimer: 0 };
     case "echo": return { trailDamage: 3, trailHits: 0, dashDamage: 7 };
     case "fury": return { slamDamage: 11, boilDamage: 6 };
     case "vector": return { ricochetDamage: 5, ricochetBounces: 3, recoilDamage: 6 };
@@ -1111,7 +1111,9 @@ function updateChronoDilation({ ball, opponent, state }, abilityState, dt) {
       if (projectile.ownerId === ball.id) continue;
       const px = projectile.x - ball.x, py = projectile.y - ball.y;
       if (px * px + py * py <= effect.radius * effect.radius && !(projectile.chronoSlowTimer > 0)) {
-        projectile.vx *= 0.45; projectile.vy *= 0.45; projectile.chronoSlowTimer = 0.14;
+        projectile.vx *= 0.45; projectile.vy *= 0.45;
+        if (Number.isFinite(projectile.speed)) projectile.speed *= 0.45;
+        projectile.chronoSlowTimer = 0.14;
       }
     }
     if (effect.tickTimer <= 0 && !state.winner) {
@@ -1142,8 +1144,8 @@ function castOrbitSaw({ state }, abilityState) {
 }
 function updateOrbitSaw({ ball, opponent, state }, abilityState, dt) {
   const effect = abilityState.effect; if (!effect) return;
-  effect.elapsed += dt; effect.tickTimer -= dt; effect.boost = Math.max(0, effect.boost - dt);
-  effect.spin += dt * (effect.boost > 0 ? 9.5 : 5.2);
+  effect.elapsed += dt; effect.tickTimer -= dt;
+  effect.spin += dt * ((ball.abilityStats.bladeSpinBoostTimer || 0) > 0 ? 9.5 : 5.2);
   if (effect.tickTimer <= 0 && Math.hypot(opponent.x - ball.x, opponent.y - ball.y) < ball.radius + opponent.radius + 34 && opponent.hp > 0) {
     const dealt = applyDamage(state, ball, opponent, ball.abilityStats.bladeDamage);
     if (dealt > 0) {
@@ -1161,7 +1163,7 @@ function castOrbitPull({ ball, opponent, state }) {
   opponent.vy += dy / distance * ball.abilityStats.magPullStrength;
   opponent.status.knockbackTimer = 0.22;
   opponent.status.knockbackSpeed = Math.max(250, Math.hypot(opponent.vx, opponent.vy));
-  if (ball.abilities[0]?.effect) ball.abilities[0].effect.boost = 0.9;
+  ball.abilityStats.bladeSpinBoostTimer = 0.9;
   addCombatEffect(state, { type: "orbit-pull", x: ball.x, y: ball.y, elapsed: 0, duration: 0.25, radius: 115, color: "#6E8C8E" });
   queueFighterAudio(state, "orbit-pull");
 }
@@ -1486,6 +1488,7 @@ export function createAbilityStates(archetype) {
 export function updateAbilities(ball, opponent, state, deltaTime) {
   ball.animTimer = Math.max(0, (ball.animTimer || 0) - deltaTime);
   ball.abilityStats.echoFlashTimer = Math.max(0, (ball.abilityStats.echoFlashTimer || 0) - deltaTime);
+  if (ball.archetypeId === "orbit") ball.abilityStats.bladeSpinBoostTimer = Math.max(0, (ball.abilityStats.bladeSpinBoostTimer || 0) - deltaTime);
   if (ball.archetypeId === "chrono" && ball.chronoSamples) {
     ball.chronoRecordTimer = (ball.chronoRecordTimer || 0) - deltaTime;
     while (ball.chronoRecordTimer <= 0) {

@@ -919,7 +919,10 @@ function updateProjectiles(state, dt, width, height) {
     const projectile = state.projectiles[index];
     if (projectile.chronoSlowTimer > 0) {
       projectile.chronoSlowTimer = Math.max(0, projectile.chronoSlowTimer - dt);
-      if (projectile.chronoSlowTimer === 0) { projectile.vx /= 0.45; projectile.vy /= 0.45; }
+      if (projectile.chronoSlowTimer === 0) {
+        projectile.vx /= 0.45; projectile.vy /= 0.45;
+        if (Number.isFinite(projectile.speed)) projectile.speed /= 0.45;
+      }
     }
     const owner = projectile.ownerId === first.id ? first
       : projectile.ownerId === second.id ? second : null;
