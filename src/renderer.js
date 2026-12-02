@@ -1544,45 +1544,8 @@ function drawAbilityReactiveHardware(context, ball, opponent, state) {
 }
 
 function drawFighterAccessory(context, ball, opponent, state) {
-  switch (ball.archetypeId) {
-    case "vanguard":
-      drawVanguardAccessory(context, ball, opponent, state.elapsed);
-      break;
-    case "frost":
-      drawFrostAccessory(context, ball, state.elapsed);
-      break;
-    case "leech":
-      drawLeechAccessory(context, ball, state.elapsed);
-      break;
-    case "splitter":
-      drawSplitterAccessory(context, ball, state);
-      break;
-    case "titan":
-      drawTitanAccessory(context, ball);
-      break;
-    case "volt":
-      drawVoltAccessory(context, ball, state.elapsed);
-      break;
-    case "phantom":
-      drawPhantomAccessory(context, ball, state.elapsed);
-      break;
-    case "vortex":
-      drawVortexAccessory(context, ball, state.elapsed);
-      break;
-    case "reaper":
-      drawReaperAccessory(context, ball, state);
-      break;
-    case "fury":
-      drawFuryAccessory(context, ball, state);
-      break;
-    case "vector":
-      drawVectorAccessory(context, ball, opponent);
-      break;
-    case "pyre":
-      drawPyreAccessory(context, ball, state);
-      break;
-  }
-
+  // Only the revised hardware pass is drawn; the legacy silhouettes remain
+  // available as reference code but are not stacked underneath the new parts.
   drawAbilityReactiveHardware(context, ball, opponent, state);
 
   if (ball.status.speedMultiplier < 1) {
