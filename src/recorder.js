@@ -2,7 +2,7 @@
 const VIDEO_WIDTH = 540;
 const VIDEO_HEIGHT = 960;
 const VIDEO_FPS = 60;
-const VIDEO_BITRATE = 4_500_000;
+const VIDEO_BITRATE = 8_000_000;
 const PAGE_COLOR = "#0D0E11";
 const PANEL_COLOR = "#12151B";
 const BORDER_COLOR = "#292E38";
@@ -20,6 +20,116 @@ function safeSlug(value) {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "") || "fighter";
+}
+
+function readEbmlVint(bytes, offset, isId = false) {
+  if (offset >= bytes.length) throw new Error("Unexpected end of WebM EBML data.");
+  const first = bytes[offset];
+  let length = 1;
+  let marker = 0x80;
+  while (length <= 8 && !(first & marker)) { marker >>= 1; length += 1; }
+  if (length > 8 || offset + length > bytes.length) throw new Error("Invalid WebM EBML variable-length integer.");
+  let value = isId ? first : first & (marker - 1);
+  for (let i = 1; i < length; i += 1) value = value * 256 + bytes[offset + i];
+  return { length, value, unknown: !isId && value === Math.pow(2, 7 * length) - 1 };
+}
+
+function encodeEbmlSize(value, minimumWidth = 1) {
+  for (let width = Math.max(1, minimumWidth); width <= 8; width += 1) {
+    if (value <= Math.pow(2, 7 * width) - 2) {
+      const output = new Uint8Array(width);
+      let remaining = value;
+      for (let i = width - 1; i >= 0; i -= 1) { output[i] = remaining & 0xff; remaining = Math.floor(remaining / 256); }
+      output[0] |= 1 << (8 - width);
+      return output;
+    }
+  }
+  throw new Error("WebM element is too large to encode.");
+}
+
+function parseEbmlElement(bytes, offset, limit = bytes.length) {
+  const id = readEbmlVint(bytes, offset, true);
+  const sizeOffset = offset + id.length;
+  const size = readEbmlVint(bytes, sizeOffset);
+  const dataStart = sizeOffset + size.length;
+  const dataEnd = size.unknown ? limit : dataStart + size.value;
+  if (dataEnd > limit || dataEnd < dataStart) throw new Error("Invalid WebM EBML element size.");
+  return { start: offset, idBytes: bytes.slice(offset, sizeOffset), idValue: id.value, size, dataStart, dataEnd, end: dataEnd };
+}
+
+function joinByteArrays(parts) {
+  const output = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let offset = 0;
+  for (const part of parts) { output.set(part, offset); offset += part.length; }
+  return output;
+}
+
+function makeEbmlElement(idBytes, payload) {
+  const sizeBytes = encodeEbmlSize(payload.length);
+  return joinByteArrays([idBytes, sizeBytes, payload]);
+}
+
+async function patchWebmDuration(blob, durationMs) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const SEGMENT = 0x18538067, INFO = 0x1549a966, TIMESTAMP_SCALE = 0x2ad7b1, DURATION = 0x4489;
+  let segment = null;
+  for (let offset = 0; offset < bytes.length;) {
+    const element = parseEbmlElement(bytes, offset);
+    if (element.idValue === SEGMENT) { segment = element; break; }
+    if (element.end <= offset) throw new Error("Invalid WebM top-level element.");
+    offset = element.end;
+  }
+  if (!segment) throw new Error("WebM Segment element was not found.");
+
+  let info = null;
+  for (let offset = segment.dataStart; offset < segment.dataEnd;) {
+    const element = parseEbmlElement(bytes, offset, segment.dataEnd);
+    if (element.idValue === INFO) { info = element; break; }
+    if (element.end <= offset) throw new Error("Invalid WebM Segment element.");
+    offset = element.end;
+  }
+  if (!info) throw new Error("WebM Info element was not found.");
+
+  let timestampScale = 1000000;
+  let existingDuration = null;
+  const children = [];
+  for (let offset = info.dataStart; offset < info.dataEnd;) {
+    const element = parseEbmlElement(bytes, offset, info.dataEnd);
+    children.push(element);
+    if (element.idValue === TIMESTAMP_SCALE) {
+      let scale = 0;
+      for (let i = element.dataStart; i < element.dataEnd; i += 1) scale = scale * 256 + bytes[i];
+      if (scale > 0) timestampScale = scale;
+    } else if (element.idValue === DURATION) existingDuration = element;
+    if (element.end <= offset) throw new Error("Invalid WebM Info element.");
+    offset = element.end;
+  }
+
+  const durationPayload = new Uint8Array(8);
+  new DataView(durationPayload.buffer).setFloat64(0, (durationMs * 1000000) / timestampScale, false);
+  const durationElement = makeEbmlElement(existingDuration?.idBytes || new Uint8Array([0x44, 0x89]), durationPayload);
+  const rebuiltChildren = [];
+  let replaced = false;
+  for (const child of children) {
+    if (child.idValue === DURATION) {
+      if (!replaced) rebuiltChildren.push(durationElement);
+      replaced = true;
+    } else rebuiltChildren.push(bytes.slice(child.start, child.end));
+  }
+  if (!replaced) rebuiltChildren.push(durationElement);
+
+  const rebuiltInfo = makeEbmlElement(info.idBytes, joinByteArrays(rebuiltChildren));
+  const rebuiltSegmentPayload = joinByteArrays([
+    bytes.slice(segment.dataStart, info.start),
+    rebuiltInfo,
+    bytes.slice(info.end, segment.dataEnd)
+  ]);
+  const rebuiltSegment = segment.size.unknown
+    ? joinByteArrays([bytes.slice(segment.start, segment.dataStart), rebuiltSegmentPayload])
+    : joinByteArrays([segment.idBytes, encodeEbmlSize(rebuiltSegmentPayload.length, segment.size.length), rebuiltSegmentPayload]);
+  return new Blob([joinByteArrays([
+    bytes.slice(0, segment.start), rebuiltSegment, bytes.slice(segment.dataEnd)
+  ])], { type: blob.type || "video/webm" });
 }
 
 export function createMatchRecorder({
@@ -49,6 +159,9 @@ export function createMatchRecorder({
   let animationFrame = 0;
   let lastFrameTime = 0;
   let shouldSave = true;
+  let recordStartTime = 0;
+  let recordingDurationMs = 0;
+  let selectedMimeType = "";
   let matchNames = ["vanguard", "frost"];
   let hpTrail = [100, 100];
   const statDisplayCache = new WeakMap();
@@ -276,15 +389,19 @@ export function createMatchRecorder({
     mediaRecorder = null;
     chunks = [];
     shouldSave = true;
+    recordStartTime = 0;
+    recordingDurationMs = 0;
+    selectedMimeType = "";
     lastFrameTime = 0;
     resetAudio?.();
     onStateChange(false);
   }
 
-  function saveRecording(blob) {
+  function saveRecording(blob, mimeType, durationMs) {
     const first = safeSlug(matchNames[0]);
     const second = safeSlug(matchNames[1]);
-    const extension = blob.type.includes("mp4") ? "mp4" : "webm";
+    const extension = mimeType.toLowerCase().includes("mp4") ? "mp4" : "webm";
+    console.log("[SphereWars Recorder] Exported", { mimeType, durationMs: Math.round(durationMs) });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -296,14 +413,20 @@ export function createMatchRecorder({
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
 
-  function finalizeRecording(activeRecorder) {
+  async function finalizeRecording(activeRecorder) {
     if (activeRecorder !== mediaRecorder) return;
-    const mimeType = activeRecorder.mimeType ||
-      chunks.find((chunk) => chunk.type)?.type ||
-      "video/webm";
+    const mimeType = activeRecorder.mimeType || selectedMimeType || chunks.find((chunk) => chunk.type)?.type || "video/webm";
+    const durationMs = recordingDurationMs || Math.max(0, performance.now() - recordStartTime);
     if (shouldSave && chunks.length) {
       const blob = new Blob(chunks, { type: mimeType });
-      if (blob.size > 0) saveRecording(blob);
+      if (blob.size > 0) {
+        let exportBlob = blob;
+        if (mimeType.toLowerCase().startsWith("video/webm")) {
+          try { exportBlob = await patchWebmDuration(blob, durationMs); }
+          catch (error) { console.warn("[SphereWars Recorder] WebM duration patch failed; exporting original recording.", error); }
+        }
+        saveRecording(exportBlob, mimeType, durationMs);
+      }
     }
     cleanup();
   }
@@ -341,15 +464,19 @@ export function createMatchRecorder({
       ]);
 
       const candidates = [
+        "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
         "video/mp4;codecs=avc1,mp4a.40.2",
+        "video/mp4",
         "video/webm;codecs=vp9,opus",
+        "video/webm;codecs=vp8,opus",
         "video/webm"
       ];
       const mimeType = candidates.find((type) =>
         typeof Recorder.isTypeSupported === "function" && Recorder.isTypeSupported(type)
       );
-      const options = { videoBitsPerSecond: VIDEO_BITRATE };
+      const options = { videoBitsPerSecond: VIDEO_BITRATE, audioBitsPerSecond: 128_000 };
       if (mimeType) options.mimeType = mimeType;
+      selectedMimeType = mimeType || "";
 
       mediaRecorder = new Recorder(combinedStream, options);
       chunks = [];
@@ -375,6 +502,8 @@ export function createMatchRecorder({
 
       drawFrame();
       activeRecorder.start(200);
+      recordStartTime = performance.now();
+      recordingDurationMs = 0;
       isRecording = true;
       animationFrame = window.requestAnimationFrame(renderLoop);
       onStateChange(true);
@@ -400,6 +529,7 @@ export function createMatchRecorder({
   function stop({ save = true } = {}) {
     if (!mediaRecorder) return false;
     shouldSave = Boolean(save);
+    if (recordStartTime > 0) recordingDurationMs = Math.max(0, performance.now() - recordStartTime);
     isRecording = false;
     if (animationFrame) {
       window.cancelAnimationFrame(animationFrame);
