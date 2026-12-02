@@ -549,7 +549,7 @@ export function createMatchRecorder({
     const session = webCodecsSession;
     if (!session || session.error) return;
     const elapsedMs = Math.max(0, timestamp - session.startTime);
-    const dueFrameCount = Math.floor(elapsedMs * VIDEO_FPS / 1000) + 1;
+    const dueFrameCount = Math.max(1, Math.ceil(elapsedMs * VIDEO_FPS / 1000));
     while (session.frameIndex < dueFrameCount && !session.error) {
       session.encodeFrame(frameCanvas);
     }
