@@ -1631,7 +1631,8 @@ function drawAbilityReactiveHardware(context, ball, opponent, state) {
       context.strokeStyle = "#4A435B"; context.lineWidth = 2;
       context.beginPath(); context.arc(-4, 0, r * 0.88, 0, TAU); context.stroke();
       context.beginPath(); context.arc(4, 0, r * 0.88, 0, TAU); context.stroke();
-      context.strokeStyle = "#B0A6C4"; context.lineWidth = 1.5;
+      const ghostHit = (ball.abilityStats.echoFlashTimer || 0) > 0;
+      context.strokeStyle = ghostHit ? "#E5E7EB" : "#B0A6C4"; context.lineWidth = ghostHit ? 2.4 : 1.5;
       for (let i = 0; i < 4; i += 1) {
         const a = i * Math.PI / 2, x = Math.cos(a) * (r + 4), y = Math.sin(a) * (r + 4);
         context.beginPath(); context.moveTo(x, y); context.lineTo(x + Math.cos(a) * 7, y + Math.sin(a) * 7); context.stroke();
