@@ -812,10 +812,12 @@ function updateExecute({ ball, opponent, state }, abilityState, dt) {
     return;
   }
   const dx = opponent.x - ball.x, dy = opponent.y - ball.y, reach = ball.radius + opponent.radius + 16;
-  if (!abilityState.executeHit && dx * dx + dy * dy <= reach * reach && opponent.status.phaseTimer <= 0 && opponent.hp > 0) {
+  const instantExecute = opponent.hp > 0 && opponent.hp / opponent.maxHp < 0.18;
+  if (!abilityState.executeHit && dx * dx + dy * dy <= reach * reach &&
+      (opponent.status.phaseTimer <= 0 || instantExecute) && opponent.hp > 0) {
     abilityState.executeHit = true;
+    if (instantExecute) opponent.status.phaseTimer = 0;
     const stacks = opponent.status.bleedStacks?.length || 0;
-    const instantExecute = opponent.hp / opponent.maxHp < 0.18;
     const shieldBuffer = opponent.status.shieldTimer > 0 ? opponent.status.shieldHp : 0;
     const rawDamage = instantExecute
       ? (opponent.hp + shieldBuffer) * (opponent.status.armorTimer > 0 ? 2.2 : 1.1)
