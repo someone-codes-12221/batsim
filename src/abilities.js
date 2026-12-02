@@ -64,6 +64,8 @@ const MAX_GRAVITY_WELLS = 4;
 const VORTEX_WELL_RADIUS = 85;
 const VORTEX_WELL_DURATION = 2.5;
 const VORTEX_REPULSE_RADIUS = 140;
+const CHRONO_SAMPLE_COUNT = 30;
+const ECHO_SAMPLE_COUNT = 30;
 
 const ARCHETYPE_IMPACT_STYLES = Object.freeze({
   frost: "ice",
@@ -86,8 +88,12 @@ export function createAbilityStats(archetypeId) {
     case "titan": return { shockwaveDamage: 8, ironcladShieldHp: 12 };
     case "volt": return { arcDamage: 6, arcRange: 220, overchargeNodes: 3 };
     case "phantom": return { blinkDamage: 10, phaseDuration: 1.2 };
-    case "vortex": return { wellRadius: 85, wellDamage: 2, wellTicks: 0, repulseDamage: 6, repulseRadius: 140 };
-    case "reaper": return { slashDamage: 5, slashRadius: 105, slashHits: 0, executeMissingRatio: 0.2 };
+    case "vortex": return { wellRadius: 85, wellDamage: 3, wellTicks: 0, repulseDamage: 8, repulseRadius: 140, wallSlamDamage: 10, wallSlamHits: 0 };
+    case "reaper": return { slashDamage: 6, slashRadius: 121, slashHits: 0, executeMissingRatio: 0.36, executeHits: 0 };
+    case "prism": return { beamDamage: 9, beamWidth: 5, beamHits: 0, splitDamage: 5 };
+    case "chrono": return { dilationDamage: 2, dilationTicks: 0, rewindUses: 0 };
+    case "orbit": return { bladeCount: 2, bladeDamage: 3, bladeHits: 0, magPullStrength: 420 };
+    case "echo": return { trailDamage: 3, trailHits: 0, dashDamage: 7 };
     case "fury": return { slamDamage: 11, boilDamage: 6 };
     case "vector": return { ricochetDamage: 5, ricochetBounces: 3, recoilDamage: 6 };
     case "pyre": return { emberPatchCount: 4, emberRadius: 26, emberBurnTicks: 0, flareDamage: 6, flareRadius: 65 };
@@ -625,7 +631,7 @@ function castGravityWell({ ball, opponent, state }, abilityState) {
   ball.status.gravityWellTimer = VORTEX_WELL_DURATION;
   state.gravityWells.push({
     ownerId: ball.id, x: point.x, y: point.y, radius,
-    remaining: VORTEX_WELL_DURATION, tickTimer: 0.5,
+    remaining: VORTEX_WELL_DURATION, tickTimer: 0.35,
     damage: ball.abilityStats.wellDamage, color: "#4E8A87"
   });
   abilityState.effect = { remaining: VORTEX_WELL_DURATION };
@@ -653,6 +659,8 @@ function castVortexRepulse({ ball, opponent, state }) {
       opponent.vy = dy / distance * 440;
       opponent.status.knockbackTimer = 0.32;
       opponent.status.knockbackSpeed = 440;
+      opponent.status.repulseSlamTimer = 0.65;
+      opponent.status.repulseSlamOwnerId = ball.id;
     }
   }
   for (let i = 0; i < state.projectiles.length; i += 1) {
@@ -660,7 +668,7 @@ function castVortexRepulse({ ball, opponent, state }) {
     if (item.ownerId === ball.id) continue;
     const px = item.x - ball.x, py = item.y - ball.y;
     if (px * px + py * py > radius * radius) continue;
-    item.vx = -item.vx; item.vy = -item.vy; item.ownerId = ball.id; item.color = "#4E8A87";
+    item.vx = -item.vx * 1.35; item.vy = -item.vy * 1.35; item.ownerId = ball.id; item.color = "#4E8A87";
     upgradeAbilityStats(state, ball, [
       { key: "repulseDamage", amount: 2, cap: 20 },
       { key: "repulseRadius", amount: 10, cap: 210 }
@@ -722,7 +730,7 @@ function angleDifference(a, b) {
 function addBleedStack(target, ownerId) {
   if (!Array.isArray(target.status.bleedStacks)) target.status.bleedStacks = [];
   if (target.status.bleedStacks.length >= 5) target.status.bleedStacks.shift();
-  target.status.bleedStacks.push({ ownerId, remaining: 3, tickTimer: 0.75 });
+  target.status.bleedStacks.push({ ownerId, remaining: 2.1, ticksRemaining: 3, tickTimer: 0.7 });
 }
 
 function updateBleedStacks(ball, state, dt) {
@@ -732,10 +740,17 @@ function updateBleedStacks(ball, state, dt) {
     const stack = stacks[index];
     const owner = state.balls.find((fighter) => fighter.id === stack.ownerId) || null;
     stack.tickTimer -= dt;
-    while (stack.tickTimer <= 1e-9 && stack.remaining > 0 && !state.winner) {
+    while (stack.tickTimer <= 1e-9 && stack.ticksRemaining > 0 && !state.winner) {
       const dealt = applyDamage(state, owner, ball, 1, "bleed");
-      if (dealt > 0) queueFighterAudio(state, "bleed-tick");
-      stack.tickTimer += 0.75;
+      if (dealt > 0) {
+        queueFighterAudio(state, "bleed-tick");
+        if (owner?.archetypeId === "reaper") {
+          owner.abilityStats.slashHits += 1;
+          if (owner.abilityStats.slashHits % 2 === 0) upgradeAbilityStats(state, owner, [{ key: "slashDamage", amount: 1, cap: 18 }], "+1 SLASH DMG");
+        }
+      }
+      stack.ticksRemaining -= 1;
+      stack.tickTimer += 0.7;
       updateWinner(state);
     }
     stack.remaining = Math.max(0, stack.remaining - dt);
@@ -745,7 +760,7 @@ function updateBleedStacks(ball, state, dt) {
 
 function castScytheSlash({ ball, opponent }, abilityState) {
   abilityState.effect = {
-    type: "reaper-slash", elapsed: 0, duration: 0.3,
+    type: "reaper-slash", elapsed: 0, duration: 0.34,
     radius: ball.abilityStats.slashRadius,
     angle: Math.atan2(opponent.y - ball.y, opponent.x - ball.x), hit: false
   };
@@ -761,8 +776,9 @@ function updateScytheSlash({ ball, opponent, state }, abilityState, dt) {
   const dx = opponent.x - ball.x, dy = opponent.y - ball.y;
   const distance = Math.hypot(dx, dy);
   const facing = Math.abs(angleDifference(Math.atan2(dy, dx), effect.angle));
-  if (!effect.hit && progress >= 0.12 && distance <= effect.radius + opponent.radius &&
-      distance >= ball.radius * 0.45 && facing <= 1.12) {
+  effect.radius = ball.abilityStats.slashRadius;
+  if (!effect.hit && progress >= 0.08 && distance <= effect.radius + opponent.radius &&
+      distance >= ball.radius * 0.35 && facing <= 1.265) {
     effect.hit = true;
     if (opponent.status.phaseTimer <= 0 && opponent.hp > 0) {
       applyDamage(state, ball, opponent, ball.abilityStats.slashDamage);
@@ -780,42 +796,42 @@ function updateScytheSlash({ ball, opponent, state }, abilityState, dt) {
   if (effect.elapsed >= effect.duration) abilityState.effect = null;
 }
 
-function castExecute({ ball, opponent }, abilityState) {
-  const dx = opponent.x - ball.x, dy = opponent.y - ball.y;
-  const distance = Math.hypot(dx, dy) || 1;
-  ball.vx = dx / distance * ball.baseSpeed * 1.9;
-  ball.vy = dy / distance * ball.baseSpeed * 1.9;
-  ball.status.surgeTimer = 0.35;
-  ball.status.surgeMultiplier = 1.9;
-  abilityState.phase = "execute";
-  abilityState.phaseTimer = 0.35;
-  abilityState.executeHit = false;
+function castExecute({ ball }, abilityState) {
+  abilityState.phase = "execute-telegraph"; abilityState.phaseTimer = 0.15; abilityState.executeHit = false;
 }
-
 function updateExecute({ ball, opponent, state }, abilityState, dt) {
-  if (abilityState.phase !== "execute") return;
+  if (abilityState.phase !== "execute" && abilityState.phase !== "execute-telegraph") return;
   abilityState.phaseTimer = Math.max(0, abilityState.phaseTimer - dt);
-  const dx = opponent.x - ball.x, dy = opponent.y - ball.y;
-  const reach = ball.radius + opponent.radius + 12;
-  if (!abilityState.executeHit && dx * dx + dy * dy <= reach * reach &&
-      opponent.status.phaseTimer <= 0 && opponent.hp > 0) {
+  if (abilityState.phase === "execute-telegraph") {
+    if (abilityState.phaseTimer <= 0) {
+      const dx = opponent.x - ball.x, dy = opponent.y - ball.y, distance = Math.hypot(dx, dy) || 1;
+      ball.vx = dx / distance * ball.baseSpeed * 3.05; ball.vy = dy / distance * ball.baseSpeed * 3.05;
+      ball.status.surgeTimer = 0.3; ball.status.surgeMultiplier = 3.05;
+      abilityState.phase = "execute"; abilityState.phaseTimer = 0.3;
+    }
+    return;
+  }
+  const dx = opponent.x - ball.x, dy = opponent.y - ball.y, reach = ball.radius + opponent.radius + 16;
+  if (!abilityState.executeHit && dx * dx + dy * dy <= reach * reach && opponent.status.phaseTimer <= 0 && opponent.hp > 0) {
     abilityState.executeHit = true;
     const stacks = opponent.status.bleedStacks?.length || 0;
-    const missing = Math.max(0, opponent.maxHp - opponent.hp);
-    applyDamage(state, ball, opponent, 6 + missing * ball.abilityStats.executeMissingRatio + stacks * 3);
+    const rawDamage = opponent.hp / opponent.maxHp < 0.18 ? opponent.hp + 1
+      : 9 + Math.max(0, opponent.maxHp - opponent.hp) * ball.abilityStats.executeMissingRatio + stacks * 2;
+    const dealt = applyDamage(state, ball, opponent, rawDamage);
+    if (dealt > 0) {
+      ball.abilityStats.executeHits += 1;
+      if (ball.abilityStats.executeHits % 2 === 0) upgradeAbilityStats(state, ball, [{ key: "executeMissingRatio", amount: 0.035, cap: 0.55 }], "+3.5% EXEC");
+      if (opponent.hp <= 0) {
+        state.impactFrameCount = Math.max(state.impactFrameCount || 0, 3);
+        state.impactX = opponent.x; state.impactY = opponent.y;
+        state.hitStopTimer = Math.max(state.hitStopTimer || 0, 0.085);
+        queueFighterAudio(state, "reaper-execute");
+      }
+    }
     if (stacks) opponent.status.bleedStacks.length = 0;
-    upgradeAbilityStats(state, ball, [
-      { key: "executeMissingRatio", amount: 0.04, cap: 0.4 }
-    ], "+4% EXEC");
-    updateWinner(state);
-    abilityState.phase = "idle";
-    ball.status.surgeTimer = 0;
-  } else if (abilityState.phaseTimer <= 0) {
-    abilityState.phase = "idle";
-    ball.status.surgeTimer = 0;
-  }
+    updateWinner(state); abilityState.phase = "idle"; ball.status.surgeTimer = 0;
+  } else if (abilityState.phaseTimer <= 0) { abilityState.phase = "idle"; ball.status.surgeTimer = 0; }
 }
-
 function castRecklessSlam({ ball, opponent, state }, abilityState) {
   const cost = Math.min(4, Math.max(0, ball.hp - 1));
   if (cost > 0) {
@@ -1016,6 +1032,188 @@ export function updateFighterEntities(state, dt) {
   }
 }
 
+function castPrismBeam({ ball, opponent }, abilityState) {
+  abilityState.phase = "lock"; abilityState.phaseTimer = 0.25;
+  abilityState.lockAngle = Math.atan2(opponent.y - ball.y, opponent.x - ball.x);
+  abilityState.effect = { type: "prism-lock", elapsed: 0, duration: 0.25, radius: 1, angle: abilityState.lockAngle };
+}
+function updatePrismBeam({ ball, opponent, state }, abilityState, dt) {
+  if (abilityState.phase !== "lock") return;
+  abilityState.phaseTimer = Math.max(0, abilityState.phaseTimer - dt);
+  if (abilityState.effect) abilityState.effect.elapsed += dt;
+  if (abilityState.phaseTimer > 0) return;
+  const angle = abilityState.lockAngle, dx = Math.cos(angle), dy = Math.sin(angle);
+  const across = Math.abs((opponent.x - ball.x) * -dy + (opponent.y - ball.y) * dx);
+  let splitNode = null;
+  for (let index = state.effects.length - 1; index >= 0; index -= 1) {
+    const node = state.effects[index];
+    if (node.type !== "prism-node" || node.ownerId !== ball.id) continue;
+    const nx = node.x - ball.x, ny = node.y - ball.y;
+    if (nx * dx + ny * dy > 0 && Math.abs(nx * -dy + ny * dx) <= 14) {
+      splitNode = node; state.effects.splice(index, 1); break;
+    }
+  }
+  if ((opponent.x - ball.x) * dx + (opponent.y - ball.y) * dy > 0 && across <= opponent.radius + ball.abilityStats.beamWidth) {
+    const dealt = applyDamage(state, ball, opponent, ball.abilityStats.beamDamage);
+    if (dealt > 0) {
+      ball.abilityStats.beamHits += 1;
+      if (ball.abilityStats.beamHits % 2 === 0) upgradeAbilityStats(state, ball, [{ key: "beamDamage", amount: 1, cap: 20 }, { key: "beamWidth", amount: 0.5, cap: 10 }], "+1 BEAM DMG");
+    }
+    updateWinner(state);
+  }
+  const length = Math.hypot(state.width, state.height);
+  addCombatEffect(state, { type: splitNode ? "prism-split" : "prism-beam", x: ball.x, y: ball.y, targetX: ball.x + dx * length, targetY: ball.y + dy * length, elapsed: 0, duration: 0.18, radius: ball.abilityStats.beamWidth, color: "#AEB8C2", splitX: splitNode?.x, splitY: splitNode?.y, angle });
+  if (splitNode) {
+    for (const side of [-1, 1]) {
+      const splitAngle = angle + side * 0.28;
+      const sx = Math.cos(splitAngle), sy = Math.sin(splitAngle);
+      const targetAlong = (opponent.x - splitNode.x) * sx + (opponent.y - splitNode.y) * sy;
+      const targetAcross = Math.abs((opponent.x - splitNode.x) * -sy + (opponent.y - splitNode.y) * sx);
+      if (targetAlong > 0 && targetAcross <= opponent.radius + ball.abilityStats.beamWidth * 0.65) {
+        const dealt = applyDamage(state, ball, opponent, ball.abilityStats.splitDamage);
+        if (dealt > 0) upgradeAbilityStats(state, ball, [{ key: "splitDamage", amount: 1, cap: 12 }], "+1 SPLIT DMG");
+        updateWinner(state);
+      }
+      const bounds = state.arenaBounds;
+      const tx = sx > 0 ? (bounds.right - splitNode.x) / sx : (bounds.left - splitNode.x) / sx;
+      const ty = sy > 0 ? (bounds.bottom - splitNode.y) / sy : (bounds.top - splitNode.y) / sy;
+      const travel = Math.min(tx > 0 ? tx : Infinity, ty > 0 ? ty : Infinity);
+      const endX = splitNode.x + sx * travel, endY = splitNode.y + sy * travel;
+      const hitVertical = Math.abs(tx - travel) < 0.001;
+      const reflectedX = hitVertical ? -sx : sx, reflectedY = hitVertical ? sy : -sy;
+      const reflectedTravel = Math.hypot(state.width, state.height) * 0.72;
+      addCombatEffect(state, { type: "prism-split-ray", x: splitNode.x, y: splitNode.y, endX, endY, reflectedEndX: endX + reflectedX * reflectedTravel, reflectedEndY: endY + reflectedY * reflectedTravel, elapsed: 0, duration: 0.2, radius: ball.abilityStats.beamWidth * 0.65, color: "#AEB8C2" });
+    }
+  }
+  queueFighterAudio(state, splitNode ? "prism-split" : "prism-beam-fire"); abilityState.phase = "idle"; abilityState.effect = null;
+}
+function castPrismNode({ ball, opponent, state }) {
+  const angle = Math.atan2(opponent.y - ball.y, opponent.x - ball.x);
+  addCombatEffect(state, { type: "prism-node", ownerId: ball.id, x: ball.x + Math.cos(angle) * 105, y: ball.y + Math.sin(angle) * 105, elapsed: 0, duration: 7.5, radius: 12, color: "#AEB8C2" });
+  queueFighterAudio(state, "prism-node");
+}
+function castChronoDilation({ state }, abilityState) {
+  abilityState.effect = { type: "chrono-field", elapsed: 0, duration: 3.2, radius: 132, tickTimer: 0.35, slowRefreshTimer: 0 };
+  queueFighterAudio(state, "chrono-dilation");
+}
+function updateChronoDilation({ ball, opponent, state }, abilityState, dt) {
+  const effect = abilityState.effect; if (!effect) return;
+  effect.elapsed += dt; effect.tickTimer -= dt; effect.slowRefreshTimer -= dt;
+  const dx = opponent.x - ball.x, dy = opponent.y - ball.y;
+  if (dx * dx + dy * dy <= effect.radius * effect.radius) {
+    if (effect.slowRefreshTimer <= 0) { applySlow(opponent, 0.45, 0.14); effect.slowRefreshTimer = 0.1; }
+    for (const projectile of state.projectiles) {
+      if (projectile.ownerId === ball.id) continue;
+      const px = projectile.x - ball.x, py = projectile.y - ball.y;
+      if (px * px + py * py <= effect.radius * effect.radius && !(projectile.chronoSlowTimer > 0)) {
+        projectile.vx *= 0.45; projectile.vy *= 0.45; projectile.chronoSlowTimer = 0.14;
+      }
+    }
+    if (effect.tickTimer <= 0 && !state.winner) {
+      const dealt = applyDamage(state, ball, opponent, ball.abilityStats.dilationDamage);
+      if (dealt > 0) {
+        ball.abilityStats.dilationTicks += 1;
+        if (ball.abilityStats.dilationTicks % 3 === 0) upgradeAbilityStats(state, ball, [{ key: "dilationDamage", amount: 1, cap: 6 }], "+1 TIME DMG");
+      }
+      updateWinner(state); effect.tickTimer = 0.35;
+    }
+  }
+  if (effect.elapsed >= effect.duration) abilityState.effect = null;
+}
+function castChronoRewind({ ball, state }) {
+  if (!ball.chronoSamples || !ball.chronoSampleCount) return;
+  const index = ball.chronoSampleCount >= CHRONO_SAMPLE_COUNT ? ball.chronoSampleCursor : (ball.chronoSampleCursor - ball.chronoSampleCount + ball.chronoSamples.length) % ball.chronoSamples.length;
+  const sample = ball.chronoSamples[index], beforeHp = ball.hp;
+  ball.x = sample.x; ball.y = sample.y;
+  const restored = Math.min(ball.maxHp - ball.hp, Math.max(0, sample.hp - beforeHp) * 0.45);
+  ball.hp = Math.min(ball.maxHp, ball.hp + restored);
+  if (restored > 0) queueHpEvent(state, ball, restored, "chrono-rewind");
+  addCombatEffect(state, { type: "chrono-rewind", x: ball.x, y: ball.y, elapsed: 0, duration: 0.42, radius: 90, color: "#B89B6A" });
+  ball.abilityStats.rewindUses += 1; queueFighterAudio(state, "chrono-rewind");
+}
+function castOrbitSaw({ state }, abilityState) {
+  abilityState.effect = { type: "orbit-saw", elapsed: 0, duration: 4.5, radius: 0, tickTimer: 0, spin: 0, boost: 0 };
+  queueFighterAudio(state, "orbit-saw");
+}
+function updateOrbitSaw({ ball, opponent, state }, abilityState, dt) {
+  const effect = abilityState.effect; if (!effect) return;
+  effect.elapsed += dt; effect.tickTimer -= dt; effect.boost = Math.max(0, effect.boost - dt);
+  effect.spin += dt * (effect.boost > 0 ? 9.5 : 5.2);
+  if (effect.tickTimer <= 0 && Math.hypot(opponent.x - ball.x, opponent.y - ball.y) < ball.radius + opponent.radius + 34 && opponent.hp > 0) {
+    const dealt = applyDamage(state, ball, opponent, ball.abilityStats.bladeDamage);
+    if (dealt > 0) {
+      ball.abilityStats.bladeHits += 1;
+      if (ball.abilityStats.bladeHits % 3 === 0) upgradeAbilityStats(state, ball, [{ key: "bladeDamage", amount: 1, cap: 9 }, { key: "bladeCount", amount: 1, cap: 4 }], "+1 BLADE / DMG");
+      queueFighterAudio(state, "orbit-hit");
+    }
+    updateWinner(state); effect.tickTimer = 0.24;
+  }
+  if (effect.elapsed >= effect.duration) abilityState.effect = null;
+}
+function castOrbitPull({ ball, opponent, state }) {
+  const dx = ball.x - opponent.x, dy = ball.y - opponent.y, distance = Math.hypot(dx, dy) || 1;
+  opponent.vx += dx / distance * ball.abilityStats.magPullStrength;
+  opponent.vy += dy / distance * ball.abilityStats.magPullStrength;
+  opponent.status.knockbackTimer = 0.22;
+  opponent.status.knockbackSpeed = Math.max(250, Math.hypot(opponent.vx, opponent.vy));
+  if (ball.abilities[0]?.effect) ball.abilities[0].effect.boost = 0.9;
+  addCombatEffect(state, { type: "orbit-pull", x: ball.x, y: ball.y, elapsed: 0, duration: 0.25, radius: 115, color: "#6E8C8E" });
+  queueFighterAudio(state, "orbit-pull");
+}
+function castEchoTrail({ state }, abilityState) {
+  abilityState.effect = { type: "echo-trail", elapsed: 0, duration: 5.5, tickTimer: 0 };
+  queueFighterAudio(state, "echo-trail");
+}
+function updateEchoTrail({ ball, opponent, state }, abilityState, dt) {
+  const effect = abilityState.effect; if (!effect) return;
+  effect.elapsed += dt; effect.tickTimer -= dt;
+  if (ball.echoSamples && ball.echoSampleCount >= ECHO_SAMPLE_COUNT && effect.tickTimer <= 0) {
+    let trailContact = false;
+    for (let index = 0; index < ball.echoSampleCount; index += 1) {
+      const sample = ball.echoSamples[index];
+      if (Math.hypot(opponent.x - sample.x, opponent.y - sample.y) <= opponent.radius + 17) { trailContact = true; break; }
+    }
+    if (trailContact && opponent.hp > 0) {
+      const dealt = applyDamage(state, ball, opponent, ball.abilityStats.trailDamage);
+      if (dealt > 0) {
+        ball.abilityStats.trailHits += 1;
+        if (ball.abilityStats.trailHits % 2 === 0) upgradeAbilityStats(state, ball, [{ key: "trailDamage", amount: 1, cap: 10 }], "+1 TRAIL DMG");
+        queueFighterAudio(state, "echo-hit");
+      }
+      updateWinner(state); effect.tickTimer = 0.3;
+    }
+  }
+  if (effect.elapsed >= effect.duration) abilityState.effect = null;
+}
+function castEchoDash({ ball, opponent, state }, abilityState) {
+  const dx = opponent.x - ball.x, dy = opponent.y - ball.y, distance = Math.hypot(dx, dy) || 1;
+  abilityState.phase = "echo-dash"; abilityState.phaseTimer = 0.35; abilityState.dashHit = false;
+  abilityState.dashStartX = ball.x; abilityState.dashStartY = ball.y;
+  abilityState.dashDirectionX = dx / distance; abilityState.dashDirectionY = dy / distance;
+  ball.vx = abilityState.dashDirectionX * ball.baseSpeed * 2.55; ball.vy = abilityState.dashDirectionY * ball.baseSpeed * 2.55;
+  ball.status.surgeTimer = 0.35; ball.status.surgeMultiplier = 2.55;
+  queueFighterAudio(state, "echo-dash");
+}
+function updateEchoDash({ ball, opponent, state }, abilityState, dt) {
+  if (abilityState.phase !== "echo-dash") return;
+  abilityState.phaseTimer = Math.max(0, abilityState.phaseTimer - dt);
+  const reach = ball.radius + opponent.radius + 14;
+  if (!abilityState.dashHit && Math.hypot(opponent.x - ball.x, opponent.y - ball.y) <= reach) {
+    abilityState.dashHit = true;
+    const dealt = applyDamage(state, ball, opponent, ball.abilityStats.dashDamage);
+    if (dealt > 0) upgradeAbilityStats(state, ball, [{ key: "dashDamage", amount: 1, cap: 15 }], "+1 DASH DMG");
+    updateWinner(state);
+  }
+  if (abilityState.phaseTimer <= 0) {
+    abilityState.phase = "idle"; ball.status.surgeTimer = 0;
+    const ghostX = abilityState.dashStartX + abilityState.dashDirectionX * ball.baseSpeed * 2.55 * 0.35;
+    const ghostY = abilityState.dashStartY + abilityState.dashDirectionY * ball.baseSpeed * 2.55 * 0.35;
+    addCombatEffect(state, { type: "echo-second-hit", x: ghostX, y: ghostY, elapsed: 0, duration: 0.2, radius: 36, color: "#8B7FA8" });
+    if (Math.hypot(opponent.x - ghostX, opponent.y - ghostY) <= reach && opponent.hp > 0) { applyDamage(state, ball, opponent, ball.abilityStats.dashDamage * 0.7); updateWinner(state); }
+    queueFighterAudio(state, "echo-hit");
+  }
+}
+
 const noUpdate = () => {};
 const noWallBounce = () => {};
 
@@ -1206,18 +1404,31 @@ export const ARCHETYPES = Object.freeze({
     ]),
     hooks: Object.freeze({ onWallBounce: noWallBounce })
   }),
-  pyre: Object.freeze({
-    id: "pyre", name: "Pyre", color: "#C27646", outline: "#D5A078",
-    maxHp: 100, radius: 40.8, baseSpeed: 275, contactDamage: 5,
+  pyre: Object.freeze({ id: "pyre", name: "Pyre", color: "#C27646", outline: "#D5A078", maxHp: 100, radius: 40.8, baseSpeed: 275, contactDamage: 5,
     abilities: Object.freeze([
-      Object.freeze({ id: "ember-trail", name: "Ember Trail", shortName: "EMBER", cooldown: 3.8,
-        isActive: (ball) => ball.status.emberTrailDropped < ball.status.emberTrailTargetCount,
-        onCast: castEmberTrail, onUpdate: updateEmberTrail }),
-      Object.freeze({ id: "flare-up", name: "Flare Up", shortName: "FLARE", cooldown: 5.6,
-        onCast: castFlareUp, onUpdate: noUpdate })
-    ]),
-    hooks: Object.freeze({ onWallBounce: noWallBounce })
-  }),
+      Object.freeze({ id: "ember-trail", name: "Ember Trail", shortName: "EMBER", cooldown: 3.8, isActive: (ball) => ball.status.emberTrailDropped < ball.status.emberTrailTargetCount, onCast: castEmberTrail, onUpdate: updateEmberTrail }),
+      Object.freeze({ id: "flare-up", name: "Flare Up", shortName: "FLARE", cooldown: 5.6, onCast: castFlareUp, onUpdate: noUpdate })
+    ]), hooks: Object.freeze({ onWallBounce: noWallBounce }) }),
+  prism: Object.freeze({ id: "prism", name: "Prism", color: "#C8D0D8", outline: "#D9E0E6", maxHp: 100, radius: 40.8, baseSpeed: 275, contactDamage: 4,
+    abilities: Object.freeze([
+      Object.freeze({ id: "refractor-beam", name: "Refractor Beam", shortName: "BEAM", cooldown: 4.2, isActive: (ball, status) => status.phase === "lock", onCast: castPrismBeam, onUpdate: updatePrismBeam }),
+      Object.freeze({ id: "split-prism", name: "Split Prism", shortName: "SPLIT", cooldown: 6.5, onCast: castPrismNode, onUpdate: noUpdate })
+    ]), hooks: Object.freeze({ onWallBounce: noWallBounce }) }),
+  chrono: Object.freeze({ id: "chrono", name: "Chrono", color: "#B89B6A", outline: "#D0B98F", maxHp: 100, radius: 40.8, baseSpeed: 275, contactDamage: 4,
+    abilities: Object.freeze([
+      Object.freeze({ id: "time-dilation", name: "Time Dilation", shortName: "DILATE", cooldown: 6.2, isActive: (ball, status) => Boolean(status.effect), onCast: castChronoDilation, onUpdate: updateChronoDilation }),
+      Object.freeze({ id: "rewind", name: "Rewind", shortName: "REWIND", cooldown: 8, onCast: castChronoRewind, onUpdate: noUpdate })
+    ]), hooks: Object.freeze({ onWallBounce: noWallBounce }) }),
+  orbit: Object.freeze({ id: "orbit", name: "Orbit", color: "#6E8C8E", outline: "#91AAAB", maxHp: 100, radius: 40.8, baseSpeed: 275, contactDamage: 4,
+    abilities: Object.freeze([
+      Object.freeze({ id: "saw-orbit", name: "Saw Orbit", shortName: "SAW", cooldown: 6.5, isActive: (ball, status) => Boolean(status.effect), onCast: castOrbitSaw, onUpdate: updateOrbitSaw }),
+      Object.freeze({ id: "mag-pull", name: "Mag-Pull", shortName: "PULL", cooldown: 4.5, onCast: castOrbitPull, onUpdate: noUpdate })
+    ]), hooks: Object.freeze({ onWallBounce: noWallBounce }) }),
+  echo: Object.freeze({ id: "echo", name: "Echo", color: "#8B7FA8", outline: "#B0A6C4", maxHp: 100, radius: 40.8, baseSpeed: 275, contactDamage: 4,
+    abilities: Object.freeze([
+      Object.freeze({ id: "after-image", name: "After-Image", shortName: "TRAIL", cooldown: 6, isActive: (ball, status) => Boolean(status.effect), onCast: castEchoTrail, onUpdate: updateEchoTrail }),
+      Object.freeze({ id: "resonance-dash", name: "Resonance Dash", shortName: "DASH", cooldown: 4.6, isActive: (ball, status) => status.phase === "echo-dash", onCast: castEchoDash, onUpdate: updateEchoDash })
+    ]), hooks: Object.freeze({ onWallBounce: noWallBounce }) })
 });
 
 export function getArchetype(archetypeId) {
@@ -1239,7 +1450,11 @@ const FIGHTER_VISUAL_PROFILES = Object.freeze({
   reaper: Object.freeze({ accessory: "scythe-crescent" }),
   fury: Object.freeze({ accessory: "asymmetric-spikes" }),
   vector: Object.freeze({ accessory: "front-rail-guides" }),
-  pyre: Object.freeze({ accessory: "orbiting-ember-fins" })
+  pyre: Object.freeze({ accessory: "orbiting-ember-fins" }),
+  prism: Object.freeze({ accessory: "faceted-prism-rim" }),
+  chrono: Object.freeze({ accessory: "mechanical-clock-hands" }),
+  orbit: Object.freeze({ accessory: "serrated-orbit-blades" }),
+  echo: Object.freeze({ accessory: "offset-ghost-shell" })
 });
 
 export function getFighterVisualProfile(archetypeId, mitosisSpawnCount = 2) {
@@ -1263,6 +1478,26 @@ export function createAbilityStates(archetype) {
 
 export function updateAbilities(ball, opponent, state, deltaTime) {
   ball.animTimer = Math.max(0, (ball.animTimer || 0) - deltaTime);
+  if (ball.archetypeId === "chrono" && ball.chronoSamples) {
+    ball.chronoRecordTimer = (ball.chronoRecordTimer || 0) - deltaTime;
+    while (ball.chronoRecordTimer <= 0) {
+      const sample = ball.chronoSamples[ball.chronoSampleCursor];
+      sample.x = ball.x; sample.y = ball.y; sample.hp = ball.hp;
+      ball.chronoSampleCursor = (ball.chronoSampleCursor + 1) % CHRONO_SAMPLE_COUNT;
+      ball.chronoSampleCount = Math.min(CHRONO_SAMPLE_COUNT, ball.chronoSampleCount + 1);
+      ball.chronoRecordTimer += 0.05;
+    }
+  }
+  if (ball.archetypeId === "echo" && ball.echoSamples) {
+    ball.echoRecordTimer = (ball.echoRecordTimer || 0) - deltaTime;
+    while (ball.echoRecordTimer <= 0) {
+      const sample = ball.echoSamples[ball.echoSampleCursor];
+      sample.x = ball.x; sample.y = ball.y; sample.hp = ball.hp;
+      ball.echoSampleCursor = (ball.echoSampleCursor + 1) % ECHO_SAMPLE_COUNT;
+      ball.echoSampleCount = Math.min(ECHO_SAMPLE_COUNT, ball.echoSampleCount + 1);
+      ball.echoRecordTimer += 0.025;
+    }
+  }
   if (ball.animTimer <= 0) ball.animType = null;
   updateSlowEffects(ball, deltaTime);
   ball.status.armorTimer = Math.max(0, ball.status.armorTimer - deltaTime);
@@ -1285,6 +1520,7 @@ export function updateAbilities(ball, opponent, state, deltaTime) {
   updateBleedStacks(ball, state, deltaTime);
   ball.status.telegraphTimer = Math.max(0, ball.status.telegraphTimer - deltaTime);
   ball.status.dashTimer = Math.max(0, ball.status.dashTimer - deltaTime);
+  ball.status.repulseSlamTimer = Math.max(0, (ball.status.repulseSlamTimer || 0) - deltaTime);
 
   const archetype = getArchetype(ball.archetypeId);
   archetype.abilities.forEach((definition, index) => {
@@ -1383,6 +1619,22 @@ export function getAbilityHudStat(archetypeId, abilityId, abilityStats = {}) {
     case "pyre":
       if (abilityId === "ember-trail") return "x" + (abilityStats.emberPatchCount ?? 4);
       if (abilityId === "flare-up") return String(abilityStats.flareDamage ?? 6);
+      break;
+    case "prism":
+      if (abilityId === "refractor-beam") return String(abilityStats.beamDamage ?? 9);
+      if (abilityId === "split-prism") return "x" + (abilityStats.beamWidth ?? 5);
+      break;
+    case "chrono":
+      if (abilityId === "time-dilation") return String(abilityStats.dilationDamage ?? 2);
+      if (abilityId === "rewind") return String(abilityStats.rewindUses ?? 0) + "x";
+      break;
+    case "orbit":
+      if (abilityId === "saw-orbit") return "x" + (abilityStats.bladeCount ?? 2);
+      if (abilityId === "mag-pull") return String(abilityStats.magPullStrength ?? 420);
+      break;
+    case "echo":
+      if (abilityId === "after-image") return String(abilityStats.trailDamage ?? 3);
+      if (abilityId === "resonance-dash") return String(abilityStats.dashDamage ?? 7);
       break;
   }
   return "";

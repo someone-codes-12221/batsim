@@ -1,4 +1,4 @@
-import { getArchetype, getFighterVisualProfile } from "./abilities.js?v=13";
+import { getArchetype, getFighterVisualProfile } from "./abilities.js?v=15";
 
 const ARENA_COLOR = "#14161B";
 const TEXT_COLOR = "#F0F1F3";
@@ -175,14 +175,45 @@ function drawAbilityEffects(context, state) {
   for (const ball of state.balls) {
     for (const ability of ball.abilities) {
       const effect = ability.effect;
-      if (!effect || effect.radius <= 0) continue;
+      if (!effect || (effect.radius <= 0 && effect.type !== "echo-trail")) continue;
       const progress = Math.min(1, effect.elapsed / Math.max(0.001, effect.duration));
+      if (effect.type === "chrono-field") {
+        context.beginPath(); context.arc(ball.x, ball.y, effect.radius, 0, TAU);
+        context.strokeStyle = "#B89B6A"; context.globalAlpha = 0.46; context.lineWidth = 2.2; context.setLineDash([8, 6]); context.stroke(); context.setLineDash([]);
+        for (let tick = 0; tick < 16; tick += 1) {
+          const a = tick * TAU / 16 + state.elapsed * 0.08;
+          context.beginPath(); context.moveTo(ball.x + Math.cos(a) * (effect.radius - 5), ball.y + Math.sin(a) * (effect.radius - 5));
+          context.lineTo(ball.x + Math.cos(a) * (effect.radius + 2), ball.y + Math.sin(a) * (effect.radius + 2));
+          context.strokeStyle = "#B89B6A"; context.globalAlpha = 0.62; context.lineWidth = 1.2; context.stroke();
+        }
+        continue;
+      }
+      if (effect.type === "prism-lock") {
+        const length = Math.hypot(state.width, state.height), dx = Math.cos(effect.angle), dy = Math.sin(effect.angle);
+        context.beginPath(); context.moveTo(ball.x, ball.y); context.lineTo(ball.x + dx * length, ball.y + dy * length);
+        context.strokeStyle = "#C8D0D8"; context.globalAlpha = 0.72; context.lineWidth = 1.2; context.setLineDash([5, 7]); context.stroke(); context.setLineDash([]);
+        continue;
+      }
+      if (effect.type === "echo-trail") {
+        const samples = ball.echoSamples;
+        if (samples && ball.echoSampleCount > 1) {
+          context.beginPath();
+          const count = Math.min(ball.echoSampleCount, samples.length);
+          for (let step = 0; step < count; step += 1) {
+            const idx = (ball.echoSampleCursor - 1 - step + samples.length) % samples.length;
+            const point = samples[idx];
+            if (step === 0) context.moveTo(point.x, point.y); else context.lineTo(point.x, point.y);
+          }
+          context.strokeStyle = "#8B7FA8"; context.globalAlpha = 0.54; context.lineWidth = 2; context.setLineDash([6, 5]); context.stroke(); context.setLineDash([]);
+        }
+        continue;
+      }
       if (effect.type === "titan-shockwave") {
         drawShockwaveRings(context, ball.x, ball.y, effect.radius, progress, "#B9C0CA", effect.magnitude || 1);
       } else if (effect.type === "reaper-slash") {
         const sweep = effect.angle + progress * 0.58;
         context.beginPath();
-        context.arc(ball.x, ball.y, effect.radius, sweep - 0.82, sweep + 0.72);
+        context.arc(ball.x, ball.y, effect.radius, sweep - 1.265, sweep + 1.265);
         context.strokeStyle = "#8C3B42";
         context.globalAlpha = 0.86 * (1 - progress * 0.55);
         context.lineWidth = 12 * (1 - progress * 0.35);
@@ -212,6 +243,41 @@ function drawAbilityEffects(context, state) {
 
   for (const effect of state.effects) {
     const progress = Math.min(1, effect.elapsed / Math.max(0.001, effect.duration));
+    if (effect.type === "prism-beam" || effect.type === "prism-split") {
+      context.beginPath(); context.moveTo(effect.x, effect.y); context.lineTo(effect.targetX, effect.targetY);
+      context.strokeStyle = "#C8D0D8"; context.globalAlpha = 0.95 * (1 - progress);
+      context.lineWidth = Math.max(2, effect.radius * 1.2); context.lineCap = "square"; context.stroke(); context.lineCap = "butt";
+      continue;
+    }
+    if (effect.type === "prism-split-ray") {
+      const length = Math.hypot(state.width, state.height);
+      context.beginPath(); context.moveTo(effect.x, effect.y);
+      context.lineTo(effect.endX ?? effect.x + Math.cos(effect.angle || 0) * length, effect.endY ?? effect.y + Math.sin(effect.angle || 0) * length);
+      if (Number.isFinite(effect.reflectedEndX) && Number.isFinite(effect.reflectedEndY)) {
+        context.moveTo(effect.endX, effect.endY); context.lineTo(effect.reflectedEndX, effect.reflectedEndY);
+      }
+      context.strokeStyle = "#B8C2CC"; context.globalAlpha = 0.72 * (1 - progress);
+      context.lineWidth = Math.max(1.5, effect.radius); context.stroke();
+      continue;
+    }
+    if (effect.type === "prism-node") {
+      context.save(); context.translate(effect.x, effect.y); context.rotate(state.elapsed * 0.6);
+      context.beginPath(); context.moveTo(0, -effect.radius); context.lineTo(effect.radius, 0); context.lineTo(0, effect.radius); context.lineTo(-effect.radius, 0); context.closePath();
+      context.fillStyle = "#8E99A5"; context.fill(); context.strokeStyle = "#D4DBE2"; context.lineWidth = 1.2; context.stroke(); context.restore();
+      continue;
+    }
+    if (effect.type === "chrono-rewind") {
+      const radius = effect.radius * (0.25 + progress * 0.75);
+      context.beginPath(); context.arc(effect.x, effect.y, radius, 0, TAU);
+      context.strokeStyle = "#B89B6A"; context.globalAlpha = 0.82 * (1 - progress); context.lineWidth = 3; context.setLineDash([7, 4]); context.stroke(); context.setLineDash([]);
+      continue;
+    }
+    if (effect.type === "orbit-pull" || effect.type === "echo-second-hit") {
+      const radius = effect.radius * (0.35 + progress * 0.65);
+      context.beginPath(); context.arc(effect.x, effect.y, radius, 0, TAU);
+      context.strokeStyle = effect.color; context.globalAlpha = 0.75 * (1 - progress); context.lineWidth = 2.2; context.stroke();
+      continue;
+    }
     if (effect.type === "volt-arc") {
       const dx = effect.targetX - effect.x;
       const dy = effect.targetY - effect.y;
@@ -1507,6 +1573,69 @@ function drawAbilityReactiveHardware(context, ball, opponent, state) {
       context.fillRect(r + 3, 8, 13, 4);
       context.strokeRect(r + 3, 8, 13, 4);
       context.restore();
+      break;
+    }
+    case "prism": {
+      context.strokeStyle = "#59636F"; context.lineWidth = 2;
+      context.beginPath();
+      for (let i = 0; i < 8; i += 1) {
+        const a = i * TAU / 8, x = Math.cos(a) * (r + 5), y = Math.sin(a) * (r + 5);
+        if (i === 0) context.moveTo(x, y); else context.lineTo(x, y);
+      }
+      context.closePath(); context.stroke();
+      context.fillStyle = "#8E99A5"; context.strokeStyle = "#D9E0E6"; context.lineWidth = 1.2;
+      context.beginPath(); context.moveTo(r + 3, -7); context.lineTo(r + 19, 0); context.lineTo(r + 3, 7); context.closePath(); context.fill(); context.stroke();
+      break;
+    }
+    case "chrono": {
+      context.strokeStyle = "#695A40"; context.lineWidth = 1.4;
+      context.beginPath(); context.arc(0, 0, r * 0.83, 0, TAU); context.stroke();
+      for (let i = 0; i < 12; i += 1) {
+        const a = i * TAU / 12;
+        context.beginPath(); context.moveTo(Math.cos(a) * (r * 0.72), Math.sin(a) * (r * 0.72));
+        context.lineTo(Math.cos(a) * (r * 0.82), Math.sin(a) * (r * 0.82)); context.stroke();
+      }
+      const dilating = ball.abilities[0]?.effect?.type === "chrono-field";
+      const rewind = cast === "rewind" && ball.animTimer > 0;
+      context.strokeStyle = "#B89B6A"; context.lineWidth = 2;
+      context.beginPath(); context.moveTo(0, 0);
+      context.lineTo(Math.cos(state.elapsed * (rewind ? -9 : dilating ? 0.7 : 0.22)) * r * 0.55,
+        Math.sin(state.elapsed * (rewind ? -9 : dilating ? 0.7 : 0.22)) * r * 0.55); context.stroke();
+      context.lineWidth = 1.5; context.beginPath(); context.moveTo(0, 0);
+      context.lineTo(Math.cos(state.elapsed * (rewind ? -5 : dilating ? 0.3 : 0.11) + 1.2) * r * 0.35,
+        Math.sin(state.elapsed * (rewind ? -5 : dilating ? 0.3 : 0.11) + 1.2) * r * 0.35); context.stroke();
+      break;
+    }
+    case "orbit": {
+      const effect = ball.abilities[0]?.effect;
+      const count = Math.max(2, Math.min(4, ball.abilityStats.bladeCount || 2));
+      const spin = effect?.spin || state.elapsed * 1.4;
+      context.strokeStyle = "#34484A"; context.lineWidth = 2;
+      context.beginPath(); context.arc(0, 0, r + 12, 0, TAU); context.stroke();
+      for (let i = 0; i < count; i += 1) {
+        const a = spin + i * TAU / count;
+        const out = r + 12 + (effect?.boost > 0 ? 7 : 0);
+        context.save(); context.translate(Math.cos(a) * out, Math.sin(a) * out); context.rotate(a + spin * 0.45);
+        context.fillStyle = "#4D6669"; context.strokeStyle = "#91AAAB"; context.lineWidth = 1.2;
+        context.beginPath();
+        for (let tooth = 0; tooth < 12; tooth += 1) {
+          const t = tooth * TAU / 12, rad = tooth % 2 === 0 ? 11 : 7;
+          const x = Math.cos(t) * rad, y = Math.sin(t) * rad;
+          if (tooth === 0) context.moveTo(x, y); else context.lineTo(x, y);
+        }
+        context.closePath(); context.fill(); context.stroke(); context.restore();
+      }
+      break;
+    }
+    case "echo": {
+      context.strokeStyle = "#4A435B"; context.lineWidth = 2;
+      context.beginPath(); context.arc(-4, 0, r * 0.88, 0, TAU); context.stroke();
+      context.beginPath(); context.arc(4, 0, r * 0.88, 0, TAU); context.stroke();
+      context.strokeStyle = "#B0A6C4"; context.lineWidth = 1.5;
+      for (let i = 0; i < 4; i += 1) {
+        const a = i * Math.PI / 2, x = Math.cos(a) * (r + 4), y = Math.sin(a) * (r + 4);
+        context.beginPath(); context.moveTo(x, y); context.lineTo(x + Math.cos(a) * 7, y + Math.sin(a) * 7); context.stroke();
+      }
       break;
     }
     case "pyre": {

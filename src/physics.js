@@ -14,7 +14,7 @@ import {
   updateFighterEntities,
   updateCombatWinner,
   healBall
-} from "./abilities.js?v=14";
+} from "./abilities.js?v=15";
 
 export const ARENA_WIDTH = 540;
 export const ARENA_HEIGHT = 540;
@@ -48,6 +48,12 @@ const WALL_SEGMENT_COUNT = WALL_SEGMENTS_PER_SIDE * 4;
 const WEATHERING_STAMP_COUNT = 72;
 const MOTION_SAMPLE_COUNT = 6;
 const MOTION_SAMPLE_THRESHOLD = 1.35;
+
+function createTimeSampleRing(count) {
+  const samples = new Array(count);
+  for (let index = 0; index < count; index += 1) samples[index] = { x: 0, y: 0, hp: 100, active: false };
+  return samples;
+}
 
 function createMotionSampleRing() {
   const samples = new Array(MOTION_SAMPLE_COUNT);
@@ -492,6 +498,14 @@ function makeBall(id, x, y, archetypeId) {
     baseSpeed: archetype.baseSpeed,
     baseMovementSpeed: archetype.baseSpeed,
     motionSamples: createMotionSampleRing(),
+    chronoSamples: archetype.id === "chrono" ? createTimeSampleRing(30) : null,
+    chronoSampleCursor: 0,
+    chronoSampleCount: 0,
+    chronoRecordTimer: 0,
+    echoSamples: archetype.id === "echo" ? createTimeSampleRing(30) : null,
+    echoSampleCursor: 0,
+    echoSampleCount: 0,
+    echoRecordTimer: 0,
     motionSampleCursor: 0,
     motionSampleCount: 0,
     spinAngle: 0,
@@ -537,6 +551,8 @@ function makeBall(id, x, y, archetypeId) {
       bleedStacks: [],
       knockbackTimer: 0,
       knockbackSpeed: 0,
+      repulseSlamTimer: 0,
+      repulseSlamOwnerId: null,
       telegraphTimer: 0,
       dashTimer: 0,
       weatheringTimer: 0,
@@ -768,6 +784,21 @@ function resolveWallCollision(ball, width, height, state) {
   }
 
   if (bounced) {
+    if (ball.status.repulseSlamTimer > 0 && ball.status.repulseSlamOwnerId) {
+      const owner = state.balls.find((fighter) => fighter.id === ball.status.repulseSlamOwnerId);
+      if (owner && owner.archetypeId === "vortex" && owner.hp > 0) {
+        const speedScale = Math.min(1.8, impactSpeed / Math.max(1, ball.baseSpeed));
+        const rawDamage = owner.abilityStats.wallSlamDamage + speedScale * 8 + owner.abilityStats.repulseDamage * 0.7;
+        const dealt = dealDamage(state, owner, ball, rawDamage, true, "ability");
+        if (dealt > 0) {
+          emitAudio(state, "vortex-wall-slam");
+          owner.abilityStats.wallSlamHits += 1;
+          if (owner.abilityStats.wallSlamHits % 2 === 0) upgradeAbilityStats(state, owner, [{ key: "wallSlamDamage", amount: 2, cap: 30 }], "+2 WALL SLAM");
+        }
+      }
+      ball.status.repulseSlamTimer = 0;
+      ball.status.repulseSlamOwnerId = null;
+    }
     const tangentSpeed = ball.vx * -normalY + ball.vy * normalX;
     addVisualSpinImpulse(ball, tangentSpeed / Math.max(1, ball.radius) * 0.52);
     if (normalY === 1) applyWallSegmentImpact(state, 0, ball.x, impactSpeed);
@@ -886,6 +917,10 @@ function updateProjectiles(state, dt, width, height) {
 
   for (let index = state.projectiles.length - 1; index >= 0; index -= 1) {
     const projectile = state.projectiles[index];
+    if (projectile.chronoSlowTimer > 0) {
+      projectile.chronoSlowTimer = Math.max(0, projectile.chronoSlowTimer - dt);
+      if (projectile.chronoSlowTimer === 0) { projectile.vx /= 0.45; projectile.vy /= 0.45; }
+    }
     const owner = projectile.ownerId === first.id ? first
       : projectile.ownerId === second.id ? second : null;
     const target = owner === first ? second : owner === second ? first : null;
@@ -1113,7 +1148,14 @@ function updateGravityWells(state, dt) {
       well.audioPulseTimer = 1;
     }
     if (distance < well.radius + target.radius && distance > 0.001) {
-      const strength = 92 * (1 - Math.min(1, distance / (well.radius + target.radius)));
+      const strength = 118 * (1 - Math.min(1, distance / (well.radius + target.radius)));
+      const outwardX = -dx / distance, outwardY = -dy / distance;
+      const outwardSpeed = target.vx * outwardX + target.vy * outwardY;
+      if (outwardSpeed > 0) {
+        const dampFraction = 1 - Math.pow(0.65, dt / 0.35);
+        target.vx -= outwardX * outwardSpeed * dampFraction;
+        target.vy -= outwardY * outwardSpeed * dampFraction;
+      }
       target.vx += dx / distance * strength * dt;
       target.vy += dy / distance * strength * dt;
     }
@@ -1139,7 +1181,7 @@ function updateGravityWells(state, dt) {
         }
         updateCombatWinner(state);
       }
-      well.tickTimer += 0.5;
+      well.tickTimer += 0.35;
     }
   }
 }
@@ -1442,6 +1484,10 @@ export function stepSimulation(
       }
     }
     if (state.winner) {
+      if (!state.koStarted) {
+        const defeated = state.balls.find((fighter) => fighter.hp <= 0);
+        if (defeated) beginKnockout(state, defeated);
+      }
       updateKnockoutSequence(state, dt, realDt);
       return;
     }

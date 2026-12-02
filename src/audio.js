@@ -449,6 +449,38 @@ export function createAudioController() {
         noise({ duration: 0.18, volume: 0.13, filterType: "bandpass", frequency: 780, endFrequency: 2400 });
         tone({ frequency: 245, endFrequency: 74, duration: 0.24, type: "triangle", volume: 0.16, filter: 540, delay: 0.035 });
         break;
+      case "prism:refractor-beam":
+        tone({ frequency: 440, endFrequency: 1046, duration: 0.24, type: "triangle", volume: 0.085, filter: 3600 });
+        fm({ frequency: 980, endFrequency: 1640, modFrequency: 185, modDepth: 260, duration: 0.09, volume: 0.11, filter: 4200, delay: 0.22 });
+        noise({ duration: 0.018, volume: 0.13, filterType: "highpass", frequency: 5200, snap: true, delay: 0.25 });
+        break;
+      case "prism:split-prism":
+        fm({ frequency: 880, endFrequency: 1320, modFrequency: 145, modDepth: 190, duration: 0.2, volume: 0.105, filter: 3900 });
+        break;
+      case "chrono:time-dilation":
+        tone({ frequency: 92, endFrequency: 68, duration: 0.52, type: "sawtooth", volume: 0.075, filter: 310 });
+        for (let i = 0; i < 4; i += 1) tone({ frequency: 660 - i * 45, endFrequency: 540 - i * 35, duration: 0.035, type: "square", volume: 0.035, filter: 1500, delay: i * 0.12 });
+        break;
+      case "chrono:rewind":
+        tone({ frequency: 1180, endFrequency: 185, duration: 0.32, type: "triangle", volume: 0.12, filter: 2400 });
+        noise({ duration: 0.12, volume: 0.065, filterType: "bandpass", frequency: 2100, endFrequency: 480, snap: true });
+        break;
+      case "orbit:saw-orbit":
+        tone({ frequency: 118, endFrequency: 78, duration: 0.32, type: "sawtooth", volume: 0.085, filter: 560, distorted: true });
+        noise({ duration: 0.15, volume: 0.08, filterType: "bandpass", frequency: 1200, endFrequency: 720, q: 2.1 });
+        break;
+      case "orbit:mag-pull":
+        tone({ frequency: 165, endFrequency: 42, duration: 0.2, volume: 0.17, filter: 310 });
+        fm({ frequency: 245, endFrequency: 118, modFrequency: 55, modDepth: 95, duration: 0.17, volume: 0.055, filter: 520 });
+        break;
+      case "echo:after-image":
+        tone({ frequency: 540, endFrequency: 270, duration: 0.13, type: "triangle", volume: 0.075, filter: 1500 });
+        tone({ frequency: 540, endFrequency: 270, duration: 0.13, type: "triangle", volume: 0.045, filter: 1050, delay: 0.11 });
+        break;
+      case "echo:resonance-dash":
+        noise({ duration: 0.13, volume: 0.11, filterType: "bandpass", frequency: 1600, endFrequency: 420 });
+        tone({ frequency: 235, endFrequency: 68, duration: 0.17, type: "triangle", volume: 0.095, filter: 520 });
+        break;
     }
   }
 
@@ -593,6 +625,61 @@ export function createAudioController() {
         if (allowCue("pyre-flare")) {
           noise({ duration: 0.16, volume: 0.11, filterType: "bandpass", frequency: 800, endFrequency: 2400 });
           tone({ frequency: 240, endFrequency: 82, duration: 0.18, type: "triangle", volume: 0.13, filter: 850 });
+        }
+        break;
+      case "vortex-wall-slam":
+        if (allowCue("vortex-wall-slam")) {
+          tone({ frequency: 108, endFrequency: 26, duration: 0.42, volume: 0.3, filter: 190 });
+          noise({ duration: 0.04, volume: 0.17, filterType: "lowpass", frequency: 1200, endFrequency: 230, snap: true });
+        }
+        break;
+      case "orbit-hit":
+        if (allowCue("orbit-hit")) noise({ duration: 0.045, volume: 0.085, filterType: "bandpass", frequency: 2100, endFrequency: 740, q: 3, snap: true });
+        break;
+      case "prism-beam-fire":
+        if (allowCue("prism-beam-fire")) {
+          noise({ duration: 0.018, volume: 0.14, filterType: "highpass", frequency: 5000, snap: true });
+          fm({ frequency: 1240, endFrequency: 620, modFrequency: 220, modDepth: 420, duration: 0.12, volume: 0.095, filter: 3600 });
+        }
+        break;
+      case "prism-node":
+      case "prism-split":
+        if (allowCue("prism-node")) fm({ frequency: 720, endFrequency: 1180, modFrequency: 175, modDepth: 220, duration: 0.18, volume: 0.095, filter: 3800 });
+        break;
+      case "chrono-dilation":
+        if (allowCue("chrono-dilation")) {
+          tone({ frequency: 76, endFrequency: 54, duration: 0.38, volume: 0.075, filter: 190 });
+          tone({ frequency: 440, endFrequency: 392, duration: 0.08, type: "square", volume: 0.04, filter: 1100 });
+        }
+        break;
+      case "chrono-rewind":
+        if (allowCue("chrono-rewind")) tone({ frequency: 1350, endFrequency: 165, duration: 0.28, type: "triangle", volume: 0.13, filter: 2600 });
+        break;
+      case "orbit-saw":
+        if (allowCue("orbit-saw")) {
+          tone({ frequency: 125, endFrequency: 82, duration: 0.24, type: "sawtooth", volume: 0.1, filter: 500, distorted: true });
+          noise({ duration: 0.1, volume: 0.075, filterType: "bandpass", frequency: 1550, endFrequency: 700, q: 2 });
+        }
+        break;
+      case "orbit-pull":
+        if (allowCue("orbit-pull")) tone({ frequency: 175, endFrequency: 38, duration: 0.22, volume: 0.16, filter: 290 });
+        break;
+      case "echo-trail":
+        if (allowCue("echo-trail")) {
+          tone({ frequency: 620, endFrequency: 310, duration: 0.11, type: "triangle", volume: 0.07, filter: 1500 });
+          tone({ frequency: 620, endFrequency: 310, duration: 0.11, type: "triangle", volume: 0.04, filter: 1050, delay: 0.11 });
+        }
+        break;
+      case "echo-dash":
+        if (allowCue("echo-dash")) {
+          noise({ duration: 0.13, volume: 0.105, filterType: "bandpass", frequency: 1600, endFrequency: 380 });
+          tone({ frequency: 230, endFrequency: 64, duration: 0.16, volume: 0.1, filter: 480 });
+        }
+        break;
+      case "echo-hit":
+        if (allowCue("echo-hit")) {
+          noise({ duration: 0.014, volume: 0.11, filterType: "highpass", frequency: 4100, snap: true });
+          tone({ frequency: 440, endFrequency: 220, duration: 0.085, type: "triangle", volume: 0.065, filter: 1500, delay: 0.11 });
         }
         break;
       case "ko":
