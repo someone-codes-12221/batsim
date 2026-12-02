@@ -10,7 +10,7 @@ import {
   renderHud,
   resetCameraState,
   updateCameraState
-} from "./renderer.js?v=22";
+} from "./renderer.js?v=23";
 import { ARCHETYPES, getAbilityHudStat, getArchetype } from "./abilities.js?v=12";
 import { createAudioController, getAudioStream } from "./audio.js?v=7";
 import { createMatchRecorder } from "./recorder.js?v=4";

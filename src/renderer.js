@@ -78,7 +78,7 @@ export function updateCameraState(state, camera, deltaTime) {
 
   const [one, two] = state.balls;
   const distance = Math.hypot(two.x - one.x, two.y - one.y);
-  const close = Math.max(0, Math.min(1, (340 - distance) / (340 - 100)));
+  const close = Math.max(0, Math.min(1, (260 - distance) / (260 - 100)));
   const smoothClose = close * close * (3 - 2 * close);
   const targetZoom = state.winner ? 1 : 1 + smoothClose * 0.16;
 
