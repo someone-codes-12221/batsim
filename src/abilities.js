@@ -815,7 +815,10 @@ function updateExecute({ ball, opponent, state }, abilityState, dt) {
   if (!abilityState.executeHit && dx * dx + dy * dy <= reach * reach && opponent.status.phaseTimer <= 0 && opponent.hp > 0) {
     abilityState.executeHit = true;
     const stacks = opponent.status.bleedStacks?.length || 0;
-    const rawDamage = opponent.hp / opponent.maxHp < 0.18 ? opponent.hp + 1
+    const instantExecute = opponent.hp / opponent.maxHp < 0.18;
+    const shieldBuffer = opponent.status.shieldTimer > 0 ? opponent.status.shieldHp : 0;
+    const rawDamage = instantExecute
+      ? (opponent.hp + shieldBuffer) * (opponent.status.armorTimer > 0 ? 2.2 : 1.1)
       : 9 + Math.max(0, opponent.maxHp - opponent.hp) * ball.abilityStats.executeMissingRatio + stacks * 2;
     const dealt = applyDamage(state, ball, opponent, rawDamage);
     if (dealt > 0) {
@@ -1178,7 +1181,9 @@ function updateEchoTrail({ ball, opponent, state }, abilityState, dt) {
       if (dealt > 0) {
         ball.abilityStats.trailHits += 1;
         if (ball.abilityStats.trailHits % 2 === 0) upgradeAbilityStats(state, ball, [{ key: "trailDamage", amount: 1, cap: 10 }], "+1 TRAIL DMG");
-        queueFighterAudio(state, "echo-hit");
+        ball.abilityStats.echoFlashTimer = 0.16;
+        ball.abilityStats.echoFlashTimer = 0.16;
+    queueFighterAudio(state, "echo-hit");
       }
       updateWinner(state); effect.tickTimer = 0.3;
     }
@@ -1478,6 +1483,7 @@ export function createAbilityStates(archetype) {
 
 export function updateAbilities(ball, opponent, state, deltaTime) {
   ball.animTimer = Math.max(0, (ball.animTimer || 0) - deltaTime);
+  ball.abilityStats.echoFlashTimer = Math.max(0, (ball.abilityStats.echoFlashTimer || 0) - deltaTime);
   if (ball.archetypeId === "chrono" && ball.chronoSamples) {
     ball.chronoRecordTimer = (ball.chronoRecordTimer || 0) - deltaTime;
     while (ball.chronoRecordTimer <= 0) {
