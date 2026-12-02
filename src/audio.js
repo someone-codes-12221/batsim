@@ -64,6 +64,9 @@ export function createAudioController() {
   let distortionCurve = null;
   let muted = false;
   let activeVoices = 0;
+  let recorderPcmProcessor = null;
+  let recorderPcmSilentGain = null;
+  let recorderPcmCallback = null;
   let impactSilenced = false;
   let impactWasKO = false;
   let suddenDeathPulseTimer = null;
@@ -150,6 +153,55 @@ export function createAudioController() {
     ensureKeepalive(audioCtx);
     await new Promise(resolve => window.setTimeout(resolve, 80));
     return streamDestination?.stream ?? null;
+  }
+
+  function startPcmRecording(onChunk) {
+    if (!audioCtx || audioCtx.state !== "running" || !masterGain) {
+      throw new Error("Audio must be running before PCM recording can start.");
+    }
+    if (typeof onChunk !== "function") throw new TypeError("A PCM audio callback is required.");
+    stopPcmRecording();
+
+    const processor = audioCtx.createScriptProcessor(2048, 2, 2);
+    const silentGain = audioCtx.createGain();
+    silentGain.gain.value = 0;
+    processor.onaudioprocess = (event) => {
+      if (recorderPcmCallback !== onChunk) return;
+      const input = event.inputBuffer;
+      if (!input || input.length === 0) return;
+      const left = input.getChannelData(0).slice();
+      const right = input.numberOfChannels > 1
+        ? input.getChannelData(1).slice()
+        : left.slice();
+      try { onChunk(left, right); }
+      catch (error) { console.error("[Recorder] PCM audio callback failed.", error); }
+    };
+
+    recorderPcmProcessor = processor;
+    recorderPcmSilentGain = silentGain;
+    recorderPcmCallback = onChunk;
+    masterGain.connect(processor);
+    processor.connect(silentGain);
+    silentGain.connect(audioCtx.destination);
+    return { sampleRate: audioCtx.sampleRate, numberOfChannels: 2 };
+  }
+
+  function stopPcmRecording() {
+    recorderPcmCallback = null;
+    if (recorderPcmProcessor) {
+      recorderPcmProcessor.onaudioprocess = null;
+      try { masterGain?.disconnect(recorderPcmProcessor); } catch { /* Already disconnected. */ }
+      disconnect([recorderPcmProcessor]);
+      recorderPcmProcessor = null;
+    }
+    if (recorderPcmSilentGain) {
+      disconnect([recorderPcmSilentGain]);
+      recorderPcmSilentGain = null;
+    }
+  }
+
+  function getSampleRate() {
+    return audioCtx && audioCtx.state !== "closed" ? audioCtx.sampleRate : 0;
   }
 
   function allowCue(name) {
@@ -705,6 +757,7 @@ export function createAudioController() {
     unlock, play, playWallBounce, playCollision, playUpgrade,
     playSuddenDeathStart, startSuddenDeathPulse, stopSuddenDeathPulse,
     triggerImpactSilence, releaseImpactBoom, prepareForRecording,
+    startPcmRecording, stopPcmRecording, getSampleRate,
     resetForMatch: resetAudioState,
     resetRecordingState: resetAudioState,
     setMuted,

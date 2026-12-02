@@ -3,6 +3,10 @@ const VIDEO_WIDTH = 540;
 const VIDEO_HEIGHT = 960;
 const VIDEO_FPS = 60;
 const VIDEO_BITRATE = 8_000_000;
+const WEB_CODECS_VIDEO_BITRATE = 5_000_000;
+const AUDIO_BITRATE = 128_000;
+const FRAME_DURATION_US = 1_000_000 / VIDEO_FPS;
+const MP4_MUXER_URL = "https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.mjs";
 const PAGE_COLOR = "#0D0E11";
 const PANEL_COLOR = "#12151B";
 const BORDER_COLOR = "#292E38";
@@ -20,6 +24,179 @@ function safeSlug(value) {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "") || "fighter";
+}
+
+let mp4MuxerModulePromise = null;
+
+async function loadMp4Muxer() {
+  if (!mp4MuxerModulePromise) {
+    mp4MuxerModulePromise = import(MP4_MUXER_URL).catch((error) => {
+      mp4MuxerModulePromise = null;
+      throw error;
+    });
+  }
+  return mp4MuxerModulePromise;
+}
+
+async function createWebCodecsSession(width, height, sampleRate) {
+  const VideoEncoderClass = window.VideoEncoder;
+  const AudioEncoderClass = window.AudioEncoder;
+  const VideoFrameClass = window.VideoFrame;
+  const AudioDataClass = window.AudioData;
+  if (!VideoEncoderClass || !AudioEncoderClass || !VideoFrameClass || !AudioDataClass) {
+    throw new Error("WebCodecs video and audio encoders are not available.");
+  }
+  if (typeof VideoEncoderClass.isConfigSupported !== "function" ||
+      typeof AudioEncoderClass.isConfigSupported !== "function") {
+    throw new Error("This browser cannot verify WebCodecs encoder support.");
+  }
+  if (!Number.isFinite(sampleRate) || sampleRate <= 0) {
+    throw new Error("The game audio sample rate is unavailable.");
+  }
+
+  const muxerModule = await loadMp4Muxer();
+  const { Muxer, ArrayBufferTarget } = muxerModule;
+  if (!Muxer || !ArrayBufferTarget) throw new Error("The MP4 muxer module did not load correctly.");
+
+  const evenWidth = width - (width % 2);
+  const evenHeight = height - (height % 2);
+  if (evenWidth < 2 || evenHeight < 2) throw new Error("The recording canvas dimensions must be even.");
+
+  const videoCandidates = ["avc1.42001f", "avc1.4d002a"];
+  let supportedVideoConfig = null;
+  for (const codec of videoCandidates) {
+    const candidate = {
+      codec,
+      width: evenWidth,
+      height: evenHeight,
+      bitrate: WEB_CODECS_VIDEO_BITRATE,
+      framerate: VIDEO_FPS,
+      avc: { format: "avc" }
+    };
+    try {
+      const support = await VideoEncoderClass.isConfigSupported(candidate);
+      if (support?.supported) {
+        supportedVideoConfig = support.config || candidate;
+        break;
+      }
+    } catch { /* Try the next H.264 profile. */ }
+  }
+  if (!supportedVideoConfig) throw new Error("This device does not support the requested H.264 encoder profiles.");
+
+  const audioCandidate = {
+    codec: "mp4a.40.2",
+    sampleRate,
+    numberOfChannels: 2,
+    bitrate: AUDIO_BITRATE
+  };
+  const audioSupport = await AudioEncoderClass.isConfigSupported(audioCandidate);
+  if (!audioSupport?.supported) throw new Error("This device does not support AAC audio encoding.");
+
+  const target = new ArrayBufferTarget();
+  const muxer = new Muxer({
+    target,
+    video: {
+      codec: "avc",
+      width: evenWidth,
+      height: evenHeight,
+      frameRate: VIDEO_FPS
+    },
+    audio: {
+      codec: "aac",
+      numberOfChannels: 2,
+      sampleRate
+    },
+    fastStart: "in-memory",
+    firstTimestampBehavior: "strict"
+  });
+
+  const session = {
+    muxer,
+    target,
+    sampleRate,
+    frameIndex: 0,
+    totalAudioFrames: 0,
+    startTime: 0,
+    error: null,
+    videoEncoder: null,
+    audioEncoder: null,
+    pushAudio(left, right) {
+      if (session.error || !session.audioEncoder || session.audioEncoder.state !== "configured") return;
+      const frameCount = Math.min(left?.length || 0, right?.length || 0);
+      if (!frameCount) return;
+      const planarData = new Float32Array(frameCount * 2);
+      planarData.set(left.subarray(0, frameCount), 0);
+      planarData.set(right.subarray(0, frameCount), frameCount);
+      const timestamp = Math.round(session.totalAudioFrames * 1_000_000 / sampleRate);
+      let audioData = null;
+      try {
+        audioData = new AudioDataClass({
+          format: "f32-planar",
+          sampleRate,
+          numberOfFrames: frameCount,
+          numberOfChannels: 2,
+          timestamp,
+          data: planarData
+        });
+        session.audioEncoder.encode(audioData);
+        session.totalAudioFrames += frameCount;
+      } catch (error) {
+        session.error = error;
+      } finally {
+        audioData?.close();
+      }
+    },
+    encodeFrame(source) {
+      if (session.error || !session.videoEncoder || session.videoEncoder.state !== "configured") return;
+      const index = session.frameIndex;
+      const frame = new VideoFrameClass(source, {
+        timestamp: Math.round(index * FRAME_DURATION_US),
+        duration: Math.round(FRAME_DURATION_US)
+      });
+      try {
+        session.videoEncoder.encode(frame, { keyFrame: index % VIDEO_FPS === 0 });
+        session.frameIndex += 1;
+      } catch (error) {
+        session.error = error;
+      } finally {
+        frame.close();
+      }
+    },
+    padAudioToVideoDuration() {
+      const requiredFrames = Math.round(session.frameIndex * sampleRate / VIDEO_FPS);
+      while (!session.error && session.totalAudioFrames < requiredFrames) {
+        const count = Math.min(2048, requiredFrames - session.totalAudioFrames);
+        session.pushAudio(new Float32Array(count), new Float32Array(count));
+      }
+    },
+    close() {
+      try { if (session.videoEncoder && session.videoEncoder.state !== "closed") session.videoEncoder.close(); } catch { /* Already closed. */ }
+      try { if (session.audioEncoder && session.audioEncoder.state !== "closed") session.audioEncoder.close(); } catch { /* Already closed. */ }
+    }
+  };
+
+  try {
+    session.videoEncoder = new VideoEncoderClass({
+      output: (chunk, metadata) => {
+        try { muxer.addVideoChunk(chunk, metadata); }
+        catch (error) { session.error = error; }
+      },
+      error: (error) => { session.error = error; }
+    });
+    session.audioEncoder = new AudioEncoderClass({
+      output: (chunk, metadata) => {
+        try { muxer.addAudioChunk(chunk, metadata); }
+        catch (error) { session.error = error; }
+      },
+      error: (error) => { session.error = error; }
+    });
+    session.videoEncoder.configure(supportedVideoConfig);
+    session.audioEncoder.configure(audioSupport.config || audioCandidate);
+    return session;
+  } catch (error) {
+    session.close();
+    throw error;
+  }
 }
 
 function readEbmlVint(bytes, offset, isId = false) {
@@ -141,6 +318,9 @@ export function createMatchRecorder({
   onStateChange = () => {},
   onError = () => {},
   prepareAudio = null,
+  getAudioSampleRate = () => 0,
+  startPcmRecording = null,
+  stopPcmRecording = () => {},
   resetAudio = () => {}
 }) {
   const frameCanvas = document.createElement("canvas");
@@ -151,6 +331,7 @@ export function createMatchRecorder({
   if (!context) throw new Error("Match recording canvas could not be created.");
 
   let mediaRecorder = null;
+  let webCodecsSession = null;
   let canvasStream = null;
   let combinedStream = null;
   let clonedAudioTracks = [];
@@ -364,9 +545,28 @@ export function createMatchRecorder({
     context.fillText("SPHEREWARS SIMULATION", 270, 957);
   }
 
+  function encodeDueVideoFrames(timestamp) {
+    const session = webCodecsSession;
+    if (!session || session.error) return;
+    const elapsedMs = Math.max(0, timestamp - session.startTime);
+    const dueFrameCount = Math.floor(elapsedMs * VIDEO_FPS / 1000) + 1;
+    while (session.frameIndex < dueFrameCount && !session.error) {
+      session.encodeFrame(frameCanvas);
+    }
+  }
+
   function renderLoop(timestamp) {
     if (!isRecording) return;
     drawFrame(timestamp);
+    if (webCodecsSession) {
+      if (webCodecsSession.error) {
+        const error = webCodecsSession.error;
+        onError(error?.message || "WebCodecs recording failed.");
+        stop({ save: false });
+        return;
+      }
+      encodeDueVideoFrames(timestamp);
+    }
     animationFrame = window.requestAnimationFrame(renderLoop);
   }
 
@@ -387,6 +587,8 @@ export function createMatchRecorder({
     canvasStream = null;
     combinedStream = null;
     mediaRecorder = null;
+    webCodecsSession = null;
+    stopPcmRecording?.();
     chunks = [];
     shouldSave = true;
     recordStartTime = 0;
@@ -432,11 +634,12 @@ export function createMatchRecorder({
   }
 
   async function start() {
-    if (isRecording || mediaRecorder) return false;
+    if (isRecording || mediaRecorder || webCodecsSession) return false;
 
     const Recorder = window.MediaRecorder;
-    if (!Recorder || typeof frameCanvas.captureStream !== "function") {
-      onError("This browser does not support canvas video recording.");
+    if (typeof frameCanvas.captureStream !== "function" &&
+        !(window.VideoEncoder && window.AudioEncoder && window.VideoFrame && window.AudioData)) {
+      onError("This browser does not support match video recording.");
       return false;
     }
 
@@ -444,12 +647,49 @@ export function createMatchRecorder({
       const audioStream = typeof prepareAudio === "function"
         ? await prepareAudio()
         : (typeof getAudioStream === "function" ? getAudioStream() : null);
-      if (!audioStream) {
-        throw new Error("Recording audio carrier is unavailable.");
+      const initialState = getState();
+      matchNames = [initialState.balls[0]?.name || "fighter", initialState.balls[1]?.name || "fighter"];
+      hpTrail = [100, 100];
+      lastFrameTime = 0;
+      chunks = [];
+      shouldSave = true;
+
+      if (window.VideoEncoder && window.AudioEncoder && window.VideoFrame && window.AudioData &&
+          typeof startPcmRecording === "function") {
+        try {
+          const sampleRate = getAudioSampleRate?.();
+          const session = await createWebCodecsSession(frameCanvas.width, frameCanvas.height, sampleRate);
+          webCodecsSession = session;
+          const pcmInfo = startPcmRecording(session.pushAudio);
+          if (!pcmInfo || pcmInfo.sampleRate !== sampleRate || pcmInfo.numberOfChannels !== 2) {
+            throw new Error("Stereo PCM capture could not be initialized at the game audio sample rate.");
+          }
+
+          session.startTime = performance.now();
+          recordStartTime = session.startTime;
+          recordingDurationMs = 0;
+          isRecording = true;
+          drawFrame(session.startTime);
+          encodeDueVideoFrames(session.startTime);
+          animationFrame = window.requestAnimationFrame(renderLoop);
+          onStateChange(true);
+          console.log("[Recorder] WebCodecs H.264 + AAC MP4 recording started.");
+          return true;
+        } catch (error) {
+          console.warn("[Recorder] WebCodecs MP4 path unavailable; using MediaRecorder fallback.", error);
+          stopPcmRecording?.();
+          webCodecsSession?.close();
+          webCodecsSession = null;
+        }
       }
+
+      if (!Recorder || typeof frameCanvas.captureStream !== "function") {
+        throw new Error("This browser has neither a usable WebCodecs MP4 pipeline nor MediaRecorder.");
+      }
+      if (!audioStream) throw new Error("Recording audio carrier is unavailable.");
+
       canvasStream = frameCanvas.captureStream(VIDEO_FPS);
-      const availableAudioStream = audioStream;
-      const sourceAudioTracks = availableAudioStream?.getAudioTracks?.() || [];
+      const sourceAudioTracks = audioStream?.getAudioTracks?.() || [];
       clonedAudioTracks = sourceAudioTracks
         .filter((track) => track.readyState === "live")
         .map((track) => track.clone());
@@ -474,19 +714,12 @@ export function createMatchRecorder({
       const mimeType = candidates.find((type) =>
         typeof Recorder.isTypeSupported === "function" && Recorder.isTypeSupported(type)
       );
-      const options = { videoBitsPerSecond: VIDEO_BITRATE, audioBitsPerSecond: 128_000 };
+      const options = { videoBitsPerSecond: VIDEO_BITRATE, audioBitsPerSecond: AUDIO_BITRATE };
       if (mimeType) options.mimeType = mimeType;
       selectedMimeType = mimeType || "";
 
       mediaRecorder = new Recorder(combinedStream, options);
-      chunks = [];
-      shouldSave = true;
-      const initialState = getState();
-      matchNames = [initialState.balls[0]?.name || "fighter", initialState.balls[1]?.name || "fighter"];
-      hpTrail = [100, 100];
-      lastFrameTime = 0;
       const activeRecorder = mediaRecorder;
-
       activeRecorder.addEventListener("dataavailable", (event) => {
         if (event.data && event.data.size > 0) chunks.push(event.data);
       });
@@ -511,6 +744,10 @@ export function createMatchRecorder({
     } catch (error) {
       isRecording = false;
       if (animationFrame) window.cancelAnimationFrame(animationFrame);
+      animationFrame = 0;
+      stopPcmRecording?.();
+      webCodecsSession?.close();
+      webCodecsSession = null;
       resetAudio?.();
       if (canvasStream) canvasStream.getTracks().forEach((track) => track.stop());
       clonedAudioTracks.forEach((track) => track.stop());
@@ -527,8 +764,25 @@ export function createMatchRecorder({
   }
 
   function stop({ save = true } = {}) {
-    if (!mediaRecorder) return false;
     shouldSave = Boolean(save);
+    if (webCodecsSession) {
+      const session = webCodecsSession;
+      const stopTime = performance.now();
+      drawFrame(stopTime);
+      encodeDueVideoFrames(stopTime);
+      if (recordStartTime > 0) recordingDurationMs = Math.max(0, stopTime - recordStartTime);
+      isRecording = false;
+      if (animationFrame) {
+        window.cancelAnimationFrame(animationFrame);
+        animationFrame = 0;
+      }
+      stopPcmRecording?.();
+      session.padAudioToVideoDuration();
+      void finalizeWebCodecsRecording(session);
+      return true;
+    }
+
+    if (!mediaRecorder) return false;
     if (recordStartTime > 0) recordingDurationMs = Math.max(0, performance.now() - recordStartTime);
     isRecording = false;
     if (animationFrame) {
@@ -542,6 +796,46 @@ export function createMatchRecorder({
       finalizeRecording(mediaRecorder);
     }
     return true;
+  }
+
+  async function finalizeWebCodecsRecording(session) {
+    if (session !== webCodecsSession) return;
+    try {
+      if (session.error) throw session.error;
+      await session.videoEncoder.flush();
+      await session.audioEncoder.flush();
+      if (session.error) throw session.error;
+
+      session.videoEncoder.close();
+      session.audioEncoder.close();
+      await session.muxer.finalize();
+      if (session.error) throw session.error;
+
+      const buffer = session.target.buffer;
+      if (!(buffer instanceof ArrayBuffer) || buffer.byteLength === 0) {
+        throw new Error("The MP4 muxer produced an empty recording.");
+      }
+      const blob = new Blob([buffer], { type: "video/mp4" });
+      const frameCount = session.frameIndex;
+      const durationSeconds = frameCount / VIDEO_FPS;
+      const durationMs = durationSeconds * 1000;
+      if (shouldSave && blob.size > 0) {
+        console.log(
+          "[Recorder] Exported standard MP4: " +
+          frameCount + " frames, " +
+          durationSeconds.toFixed(2) + "s, " +
+          (blob.size / (1024 * 1024)).toFixed(2) + " MB"
+        );
+        saveRecording(blob, "video/mp4", durationMs);
+      }
+    } catch (error) {
+      console.error("[Recorder] Standard MP4 export failed.", error);
+      onError(error?.message || "The MP4 recording could not be finalized.");
+    } finally {
+      session.close();
+      if (webCodecsSession === session) webCodecsSession = null;
+      cleanup();
+    }
   }
 
   function updateMatchNames(firstName, secondName) {

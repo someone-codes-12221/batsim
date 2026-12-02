@@ -12,8 +12,8 @@ import {
   updateCameraState
 } from "./renderer.js?v=24";
 import { ARCHETYPES, getAbilityHudStat, getArchetype } from "./abilities.js?v=15";
-import { createAudioController, getAudioStream } from "./audio.js?v=9";
-import { createMatchRecorder } from "./recorder.js?v=5";
+import { createAudioController, getAudioStream } from "./audio.js?v=10";
+import { createMatchRecorder } from "./recorder.js?v=6";
 
 const canvas = document.querySelector("#arena");
 const context = canvas?.getContext("2d");
@@ -120,6 +120,9 @@ const recorder = createMatchRecorder({
   getState: () => state,
   getAudioStream,
   prepareAudio: () => audio.prepareForRecording(),
+  getAudioSampleRate: () => audio.getSampleRate(),
+  startPcmRecording: (onChunk) => audio.startPcmRecording(onChunk),
+  stopPcmRecording: () => audio.stopPcmRecording(),
   resetAudio: () => audio.resetRecordingState(),
   getArchetype,
   getAbilityHudStat,
