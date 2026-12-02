@@ -1,4 +1,3 @@
-import { startRecordingAudio, stopRecordingAudio } from "./audio.js?v=7";
 
 const VIDEO_WIDTH = 540;
 const VIDEO_HEIGHT = 960;
@@ -30,7 +29,9 @@ export function createMatchRecorder({
   getArchetype,
   getAbilityHudStat,
   onStateChange = () => {},
-  onError = () => {}
+  onError = () => {},
+  prepareAudio = null,
+  resetAudio = () => {}
 }) {
   const frameCanvas = document.createElement("canvas");
   frameCanvas.width = VIDEO_WIDTH;
@@ -276,6 +277,7 @@ export function createMatchRecorder({
     chunks = [];
     shouldSave = true;
     lastFrameTime = 0;
+    resetAudio?.();
     onStateChange(false);
   }
 
@@ -296,7 +298,6 @@ export function createMatchRecorder({
 
   function finalizeRecording(activeRecorder) {
     if (activeRecorder !== mediaRecorder) return;
-    stopRecordingAudio?.();
     const mimeType = activeRecorder.mimeType ||
       chunks.find((chunk) => chunk.type)?.type ||
       "video/webm";
@@ -317,13 +318,14 @@ export function createMatchRecorder({
     }
 
     try {
-      canvasStream = frameCanvas.captureStream(VIDEO_FPS);
-      if (typeof startRecordingAudio !== "function") {
+      const audioStream = typeof prepareAudio === "function"
+        ? await prepareAudio()
+        : (typeof getAudioStream === "function" ? getAudioStream() : null);
+      if (!audioStream) {
         throw new Error("Recording audio carrier is unavailable.");
       }
-      const audioStream = await startRecordingAudio();
-      const availableAudioStream = audioStream ||
-        (typeof getAudioStream === "function" ? getAudioStream() : null);
+      canvasStream = frameCanvas.captureStream(VIDEO_FPS);
+      const availableAudioStream = audioStream;
       const sourceAudioTracks = availableAudioStream?.getAudioTracks?.() || [];
       clonedAudioTracks = sourceAudioTracks
         .filter((track) => track.readyState === "live")
@@ -372,7 +374,7 @@ export function createMatchRecorder({
       });
 
       drawFrame();
-      activeRecorder.start(100);
+      activeRecorder.start(200);
       isRecording = true;
       animationFrame = window.requestAnimationFrame(renderLoop);
       onStateChange(true);
@@ -380,7 +382,7 @@ export function createMatchRecorder({
     } catch (error) {
       isRecording = false;
       if (animationFrame) window.cancelAnimationFrame(animationFrame);
-      stopRecordingAudio?.();
+      resetAudio?.();
       if (canvasStream) canvasStream.getTracks().forEach((track) => track.stop());
       clonedAudioTracks.forEach((track) => track.stop());
       if (combinedStream) combinedStream.getTracks().forEach((track) => track.stop());

@@ -117,6 +117,7 @@ export function upgradeAbilityStats(state, ball, changes, label) {
     curve: (Math.random() - 0.5) * 24,
     curvePhase: Math.random() * Math.PI * 2
   });
+  queueFighterAudio(state, "upgrade");
   return true;
 }
 
@@ -394,6 +395,7 @@ function updateDrainTether(context, abilityState, dt) {
     const dealt = applyDamage(state, ball, opponent, ball.abilityStats.tetherDamage);
     healBall(ball, ball.abilityStats.tetherHeal);
     if (dealt > 0) {
+      queueFighterAudio(state, "drain-tick");
       ball.abilityStats.tetherTicks += 1;
       const changes = [];
       const labels = [];
@@ -731,7 +733,8 @@ function updateBleedStacks(ball, state, dt) {
     const owner = state.balls.find((fighter) => fighter.id === stack.ownerId) || null;
     stack.tickTimer -= dt;
     while (stack.tickTimer <= 1e-9 && stack.remaining > 0 && !state.winner) {
-      applyDamage(state, owner, ball, 1, "bleed");
+      const dealt = applyDamage(state, owner, ball, 1, "bleed");
+      if (dealt > 0) queueFighterAudio(state, "bleed-tick");
       stack.tickTimer += 0.75;
       updateWinner(state);
     }
@@ -997,6 +1000,7 @@ export function updateFighterEntities(state, dt) {
     while (patch.tickTimer <= 1e-9 && !state.winner) {
       const dealt = applyDamage(state, owner, target, 2, "burn");
       if (dealt > 0) {
+        queueFighterAudio(state, "burn-tick");
         owner.abilityStats.emberBurnTicks += 1;
         if (owner.abilityStats.emberBurnTicks % 3 === 0) {
           upgradeAbilityStats(state, owner, [

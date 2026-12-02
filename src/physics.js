@@ -14,7 +14,7 @@ import {
   updateFighterEntities,
   updateCombatWinner,
   healBall
-} from "./abilities.js?v=13";
+} from "./abilities.js?v=14";
 
 export const ARENA_WIDTH = 540;
 export const ARENA_HEIGHT = 540;
@@ -777,7 +777,11 @@ function resolveWallCollision(ball, width, height, state) {
     if (impactSpeed >= 225) spawnWallScratches(state, ball, normalX, normalY);
     triggerSquash(ball, normalX || 0, normalY || 0);
     getArchetype(ball.archetypeId).hooks.onWallBounce({ ball, state });
-    emitAudio(state, "wall");
+    const maximumInset = Math.max(1, Math.min(width, height) * 0.5 - 120);
+    emitAudio(state, "wall", {
+      speedNorm: Math.min(1, impactSpeed / 420),
+      shrinkRatio: Math.max(0, Math.min(1, (state.arenaInset || 0) / maximumInset))
+    });
   }
 }
 
@@ -799,6 +803,7 @@ function reflectFortifyDamage(state, defender, attacker) {
 
   defender.status.armorReflectCooldown = FORTIFY_REFLECT_COOLDOWN;
   dealDamage(state, defender, attacker, getFortifyReflectDamage(defender), false, "shield");
+  emitAudio(state, "fortify-reflect");
   upgradeAbilityStats(state, defender, [
     { key: "fortifyReflectDamage", amount: 1, cap: 12 }
   ], "+1 REFLECT DMG");
@@ -823,9 +828,11 @@ function resolveBallCollision(state) {
   const collisionY = (a.y + b.y) * 0.5;
   spawnImpactParticles(state, collisionX, collisionY, "#C9CDD4", 8);
   queueWeatheringStamp(state, collisionX, collisionY, Math.atan2(b.vy - a.vy, b.vx - a.vx), 24, 11, b.color, "impact");
-  emitAudio(state, "collision");
 
   const relativeNormalSpeed = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+  emitAudio(state, "collision", {
+    speedNorm: Math.min(1, Math.abs(relativeNormalSpeed) / 700)
+  });
   if (relativeNormalSpeed < 0 && !state.winner) {
     const relativeTangentSpeed = (b.vx - a.vx) * -ny + (b.vy - a.vy) * nx;
     const visualTorque = relativeTangentSpeed / Math.max(1, (a.radius + b.radius) * 0.5) * 0.34;
@@ -1098,6 +1105,11 @@ function updateGravityWells(state, dt) {
     well.damage = owner.abilityStats.wellDamage;
     const dx = well.x - target.x, dy = well.y - target.y;
     const distance = Math.hypot(dx, dy);
+    well.audioPulseTimer = Math.max(0, (well.audioPulseTimer || 0) - dt);
+    if (distance < well.radius + target.radius && well.audioPulseTimer <= 0) {
+      emitAudio(state, "gravity-pull");
+      well.audioPulseTimer = 1;
+    }
     if (distance < well.radius + target.radius && distance > 0.001) {
       const strength = 92 * (1 - Math.min(1, distance / (well.radius + target.radius)));
       target.vx += dx / distance * strength * dt;
@@ -1330,6 +1342,7 @@ export function stepSimulation(
   if (!wasSuddenDeath && state.suddenDeathActive) {
     state.bannerText = "SUDDEN DEATH";
     state.bannerKind = "danger";
+    emitAudio(state, "sudden-death-start");
     state.bannerTimer = state.bannerDuration = 1.15;
     triggerImpactCamera(state, 3.5, 0.14);
   }
@@ -1412,17 +1425,11 @@ export function stepSimulation(
             id === "nova" ? 62 : id === "gravity-well" ? 48 : 42
           );
         }
-        const sound = ball.archetypeId === "volt" ? "arc-zap"
-          : ball.archetypeId === "phantom" ? "phantom-whoosh"
-            : ball.archetypeId === "vortex" ? "vortex-hum"
-              : ball.archetypeId === "reaper" ? (id === "execute" ? "reaper-execute" : "reaper-slice")
-                : ball.archetypeId === "fury" ? (id === "reckless-slam" ? "fury-slam" : "fury-boil")
-                  : ball.archetypeId === "vector" ? (id === "ricochet-bolt" ? "vector-fire" : "vector-recoil")
-                    : ball.archetypeId === "pyre" ? (id === "flare-up" ? "pyre-flare" : "pyre-crackle")
-                      : id === "dash" || id === "shockwave" ? "whoosh"
-                        : id === "nova" || id === "shard" ? "crystal"
-                          : id === "mitosis" || id === "detonate" ? "pop" : "pulse";
-        emitAudio(state, sound);
+        emitAudio(state, "ability-cast", {
+          fighterId: ball.archetypeId,
+          abilityId: id,
+          stats: ball.abilityStats
+        });
         spawnImpactParticles(state, ball.x, ball.y, ball.color, 7, 0.72, ball, state.balls[1 - index]);
         if (ball.archetypeId === "vanguard" && id === "dash") {
           spawnSkidDecal(state, ball.x, ball.y, Math.atan2(ball.vy, ball.vx) + Math.PI, 1.5, 2.5);

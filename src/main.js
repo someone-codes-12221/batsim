@@ -2,7 +2,7 @@ import {
   FIXED_STEP,
   createInitialState,
   stepSimulation
-} from "./physics.js?v=25";
+} from "./physics.js?v=26";
 import {
   createCameraState,
   createHudCache,
@@ -11,9 +11,9 @@ import {
   resetCameraState,
   updateCameraState
 } from "./renderer.js?v=23";
-import { ARCHETYPES, getAbilityHudStat, getArchetype } from "./abilities.js?v=12";
-import { createAudioController, getAudioStream } from "./audio.js?v=7";
-import { createMatchRecorder } from "./recorder.js?v=4";
+import { ARCHETYPES, getAbilityHudStat, getArchetype } from "./abilities.js?v=14";
+import { createAudioController, getAudioStream } from "./audio.js?v=8";
+import { createMatchRecorder } from "./recorder.js?v=5";
 
 const canvas = document.querySelector("#arena");
 const context = canvas?.getContext("2d");
@@ -100,6 +100,9 @@ let accumulator = 0;
 let previousFrameTime = 0;
 let hudCache = null;
 let vignetteClassActive = false;
+let recordingStartPending = false;
+let impactSilenceActive = false;
+let impactSilenceWasKo = false;
 elements.abilityBars = [];
 
 let koRecordStopTimer = null;
@@ -116,6 +119,8 @@ const recorder = createMatchRecorder({
   arenaCanvas: canvas,
   getState: () => state,
   getAudioStream,
+  prepareAudio: () => audio.prepareForRecording(),
+  resetAudio: () => audio.resetRecordingState(),
   getArchetype,
   getAbilityHudStat,
   onStateChange: (recording) => {
@@ -152,11 +157,22 @@ async function toggleRecording() {
     recorder.stop({ save: true });
     return;
   }
+  if (recordingStartPending) return;
 
+  recordingStartPending = true;
+  accumulator = 0;
+  previousFrameTime = 0;
   audio.unlock();
   koRecordingHandled = false;
-  const started = await recorder.start();
-  if (started && state.koOverlayReady) scheduleKoRecordingStop();
+  try {
+    // recorder.start awaits audio.prepareForRecording and starts the 200ms chunks.
+    const started = await recorder.start();
+    if (started && state.koOverlayReady) scheduleKoRecordingStop();
+  } finally {
+    recordingStartPending = false;
+    accumulator = 0;
+    previousFrameTime = 0;
+  }
 }
 
 function buildAbilityBars() {
@@ -328,7 +344,18 @@ function renderRoster() {
 function draw(deltaTime = 0) {
   updateCameraState(state, cameraState, deltaTime);
   updateAbilityStatLabels();
+
+  if (state.impactFrameCount > 0 && !impactSilenceActive) {
+    impactSilenceWasKo = Boolean(state.winner || state.knockedOutId);
+    impactSilenceActive = true;
+    audio.triggerImpactSilence(impactSilenceWasKo);
+  }
   renderArena(context, state, cameraState);
+  if (impactSilenceActive && state.impactFrameCount === 0) {
+    audio.releaseImpactBoom(impactSilenceWasKo);
+    impactSilenceActive = false;
+    impactSilenceWasKo = false;
+  }
   const impactActive = state.vignetteTimer > 0;
   if (impactActive !== vignetteClassActive) {
     elements.arenaFrame.classList.toggle("is-impacting", impactActive);
@@ -386,6 +413,9 @@ function startFight() {
   }
   koRecordingHandled = false;
   audio.unlock();
+  audio.resetForMatch();
+  impactSilenceActive = false;
+  impactSilenceWasKo = false;
   for (const delta of [elements.hpDeltaOne, elements.hpDeltaTwo]) {
     delta.textContent = "";
     delta.classList.remove("is-pulse-a", "is-pulse-b");
@@ -531,7 +561,7 @@ function animate(timestamp) {
   const frameDelta = Math.min((timestamp - previousFrameTime) / 1000, 0.05);
   previousFrameTime = timestamp;
 
-  const matchActive = gameStarted && !paused &&
+  const matchActive = gameStarted && !paused && !recordingStartPending &&
     (!state.winner || state.koSlowRemaining > 0);
   if (matchActive) {
     const speed = speedValues[speedIndex];
