@@ -105,8 +105,8 @@ function applyWallSegmentImpact(state, side, position, impactSpeed) {
     if (index < 0 || index >= WALL_SEGMENTS_PER_SIDE) continue;
     const segment = state.wallSegments[side * WALL_SEGMENTS_PER_SIDE + index];
     const spill = offset === 0 ? 1 : 0.35;
-    segment.recoil = Math.min(5, segment.recoil + force * spill * 0.55);
-    segment.velocity = Math.max(-160, Math.min(160, segment.velocity + force * spill * 30));
+    segment.recoil = Math.min(5, segment.recoil + force * spill);
+    segment.velocity = Math.max(-160, Math.min(160, segment.velocity + force * spill * 8));
     segment.flash = Math.min(1, segment.flash + spill);
   }
 }
@@ -376,7 +376,7 @@ function dealDamage(state, attacker, target, amount, heavy = false, damageType =
     queueWeatheringStamp(
       state, target.x, target.y, impactAngle,
       20 + Math.min(24, applied * 1.2), 9 + Math.min(8, applied * 0.45),
-      attacker?.color || target.color, "impact"
+      target.color, "impact"
     );
     if (applied >= 20) triggerImpactFrame(state, target.x, target.y, 2, 0.05);
     spawnCombatText(
@@ -741,7 +741,10 @@ function resolveBallCollision(state) {
   separateBalls(a, b, nx, ny, minimumDistance - distance);
   triggerSquash(a, -nx, -ny);
   triggerSquash(b, nx, ny);
-  spawnImpactParticles(state, (a.x + b.x) * 0.5, (a.y + b.y) * 0.5, "#C9CDD4", 8);
+  const collisionX = (a.x + b.x) * 0.5;
+  const collisionY = (a.y + b.y) * 0.5;
+  spawnImpactParticles(state, collisionX, collisionY, "#C9CDD4", 8);
+  queueWeatheringStamp(state, collisionX, collisionY, Math.atan2(b.vy - a.vy, b.vx - a.vx), 24, 11, b.color, "impact");
   emitAudio(state, "collision");
 
   const relativeNormalSpeed = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
@@ -958,6 +961,7 @@ function explodePrimedClone(state, owner, target, clone, dx, dy) {
   });
 
   const hitRadius = radius + target.radius;
+  queueWeatheringStamp(state, clone.x, clone.y, 0, radius * 1.6, 4, owner.color, "zone", radius);
   spawnImpactParticles(state, clone.x, clone.y, "#D7D4C9", 10, 1.35, owner, target);
   triggerImpactCamera(state, 4.5, 0.14);
   spawnSkidDecal(state, clone.x, clone.y, Math.atan2(owner.vy, owner.vx) + Math.PI, 1.4, 2.4);
@@ -1280,7 +1284,7 @@ export function stepSimulation(
       queueWeatheringStamp(
         state, target.x, target.y, Math.atan2(ball.vy, ball.vx) + Math.PI,
         22 + Math.min(24, damage * 1.1), 10 + Math.min(8, damage * 0.4),
-        ball.color, "impact"
+        target.color, "impact"
       );
       if (damage >= 20) triggerImpactFrame(state, target.x, target.y, 2, 0.05);
       state.hitStopTimer = Math.max(state.hitStopTimer, 0.045);

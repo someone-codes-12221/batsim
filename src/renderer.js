@@ -515,7 +515,7 @@ function drawSegmentedWalls(context, state, monochrome = false) {
   const segments = state.wallSegments;
   if (!segments) return;
   const wallColor = monochrome ? IMPACT_INK : WALL_BASE_COLOR;
-  const gap = 1;
+  const gap = 0.5;
 
   for (let side = 0; side < 4; side += 1) {
     const horizontal = side === 0 || side === 2;
