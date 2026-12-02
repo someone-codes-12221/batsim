@@ -1,9 +1,8 @@
-import { getArchetype, getFighterVisualProfile } from "./abilities.js?v=12";
+import { getArchetype, getFighterVisualProfile } from "./abilities.js?v=13";
 
 const ARENA_COLOR = "#14161B";
 const TEXT_COLOR = "#F0F1F3";
 const TAU = Math.PI * 2;
-const VIGNETTE_CACHE = new WeakMap();
 const SHARD_POINTS = [[-0.52, -0.22], [0.36, -0.5], [0.18, 0.04], [0.48, 0.34], [-0.24, 0.52]];
 const WALL_SEGMENTS_PER_SIDE = 8;
 const WALL_BASE_COLOR = "#2A2D36";
@@ -48,6 +47,9 @@ if (weatheringCanvas) {
 }
 const ELECTRIC_POINTS = [[-0.55, 0.12], [-0.12, -0.48], [0.02, -0.04], [0.5, -0.28], [0.12, 0.12], [0.44, 0.42]];
 const CAMERA_SHAKE = { x: 0, y: 0 };
+const MATTE_PHASE_DASH = [5, 4];
+const MATTE_APERTURE_DASH = [7, 5];
+const MATTE_PHANTOM_DASH = [2, 4];
 
 export function createCameraState(width, height) {
   return { camX: width * 0.5, camY: height * 0.5, camZoom: 1 };
@@ -899,10 +901,11 @@ function drawFrostAccessory(context, ball, elapsed) {
     ? 2.8 * Math.min(1, ball.castPulseTimer / 0.2) : 0;
   const spin = elapsed * (0.72 + castBoost);
   const orbit = ball.radius + 5;
+  const needleCount = Math.max(1, Math.min(8, ball.abilityStats.shardCount || 1));
   context.fillStyle = "#AFC1D0";
   context.strokeStyle = "#5D748A";
   context.lineWidth = 1;
-  for (let i = 0; i < 3; i += 1) {
+  for (let i = 0; i < needleCount; i += 1) {
     const angle = spin + i * TAU / 3;
     const x = ball.x + Math.cos(angle) * orbit;
     const y = ball.y + Math.sin(angle) * orbit;
@@ -1082,22 +1085,19 @@ function drawFuryAccessory(context, ball, state) {
 }
 
 function drawVectorAccessory(context, ball, opponent) {
-  const targetAngle = Math.atan2(opponent.y - ball.y, opponent.x - ball.x);
-  let angle = Number.isFinite(ball.vectorAccessoryAngle) ? ball.vectorAccessoryAngle : targetAngle;
-  const difference = ((targetAngle - angle + Math.PI * 3) % TAU) - Math.PI;
-  angle += difference * 0.2;
-  ball.vectorAccessoryAngle = angle;
-  const boost = ball.castPulseType === "ricochet-bolt" || ball.castPulseType === "recoil-dash"
-    ? 4 * Math.min(1, ball.castPulseTimer / 0.2) : 0;
+  const angle = Number.isFinite(ball.aimAngle)
+    ? ball.aimAngle : Math.atan2(opponent.y - ball.y, opponent.x - ball.x);
+  const boost = ball.animType === "ricochet-bolt" || ball.animType === "recoil-dash"
+    ? (ball.recoilOffset || 0) * 8 : 0;
   context.save();
   context.translate(ball.x, ball.y);
   context.rotate(angle);
   context.fillStyle = "#29434C";
   context.strokeStyle = "#85A6B0";
   context.lineWidth = 1.25;
-  for (const side of [-1, 1]) {
-    context.fillRect(ball.radius - 1, side * 8 - 2.2, 14 + boost, 4.4);
-    context.strokeRect(ball.radius - 1, side * 8 - 2.2, 14 + boost, 4.4);
+  for (let side = -1; side <= 1; side += 2) {
+    context.fillRect(ball.radius - 1 - boost, side * 8 - 2.2, 14, 4.4);
+    context.strokeRect(ball.radius - 1 - boost, side * 8 - 2.2, 14, 4.4);
   }
   context.restore();
 }
@@ -1136,6 +1136,409 @@ function drawBleedMarks(context, ball, elapsed) {
     context.moveTo(ball.x + Math.cos(angle) * inner, ball.y + Math.sin(angle) * inner);
     context.lineTo(ball.x + Math.cos(angle) * outer, ball.y + Math.sin(angle) * outer);
     context.stroke();
+  }
+  context.restore();
+}
+
+
+function drawAbilityReactiveHardware(context, ball, opponent, state) {
+  const r = ball.radius;
+  const angle = Number.isFinite(ball.aimAngle)
+    ? ball.aimAngle : Math.atan2(opponent.y - ball.y, opponent.x - ball.x);
+  const progress = ball.animTimer > 0 ? 1 - ball.animTimer / 0.34 : 1;
+  const cast = ball.animType;
+  context.save();
+  context.translate(ball.x, ball.y);
+  context.rotate(angle);
+
+  switch (ball.archetypeId) {
+    case "vanguard": {
+      context.strokeStyle = "#252A32";
+      context.lineWidth = 1.4;
+      for (let i = 0; i < 4; i += 1) {
+        context.save();
+        context.rotate(i * Math.PI * 0.5);
+        context.beginPath();
+        context.moveTo(r * 0.57, -r * 0.24);
+        context.lineTo(r * 0.72, -r * 0.12);
+        context.lineTo(r * 0.72, r * 0.12);
+        context.stroke();
+        if (ball.status.armorTimer > 0) {
+          context.fillStyle = "#434A55";
+          context.strokeStyle = "#AAB2BC";
+          context.fillRect(r - 1, -4.5, 10, 9);
+          context.strokeRect(r - 1, -4.5, 10, 9);
+        }
+        context.restore();
+      }
+      const ram = cast === "dash" && ball.animTimer > 0 ? 3 * Math.sin(progress * Math.PI) : 0;
+      context.fillStyle = "#343B45";
+      context.strokeStyle = "#A0A8B3";
+      context.lineWidth = 1.3;
+      context.beginPath();
+      context.moveTo(r * 0.54, -r * 0.24);
+      context.lineTo(r + 5 + ram, 0);
+      context.lineTo(r * 0.54, r * 0.24);
+      context.lineTo(r * 0.67, 0);
+      context.closePath();
+      context.fill();
+      context.stroke();
+      break;
+    }
+    case "frost": {
+      context.strokeStyle = "#344653";
+      context.lineWidth = 1.5;
+      context.beginPath();
+      for (let i = 0; i < 6; i += 1) {
+        const a = i * Math.PI / 3;
+        const x = Math.cos(a) * (r + 3);
+        const y = Math.sin(a) * (r + 3);
+        if (i === 0) context.moveTo(x, y);
+        else context.lineTo(x, y);
+      }
+      context.closePath();
+      context.stroke();
+      const count = Math.max(1, Math.min(8, ball.abilityStats.shardCount || 1));
+      const flare = cast === "nova" ? 13 * Math.sin(progress * Math.PI) : 0;
+      const snap = cast === "shard" ? 9 * Math.sin(progress * Math.PI) : 0;
+      context.fillStyle = "#AFC1D0";
+      context.strokeStyle = "#DCE7EE";
+      for (let i = 0; i < count; i += 1) {
+        const a = i * TAU / count + state.elapsed * 0.68;
+        const out = r + 7 + flare + snap * Math.max(0, Math.cos(a));
+        const x = Math.cos(a) * out, y = Math.sin(a) * out;
+        context.beginPath();
+        context.moveTo(x, y - 5.5);
+        context.lineTo(x + 2.6, y);
+        context.lineTo(x, y + 5.5);
+        context.lineTo(x - 2.6, y);
+        context.closePath();
+        context.fill();
+        context.stroke();
+      }
+      break;
+    }
+    case "leech": {
+      context.beginPath();
+      context.arc(0, 0, r * 0.74, 0, TAU);
+      context.strokeStyle = "#39283A";
+      context.lineWidth = 3.2;
+      context.stroke();
+      const jaw = ball.status.tether ? 0.56 :
+        cast === "siphon" && ball.animTimer > 0 ? 0.6 * Math.sin(progress * Math.PI) : 0.13;
+      context.fillStyle = "#382536";
+      context.strokeStyle = "#95758E";
+      context.lineWidth = 1.2;
+      for (let side = -1; side <= 1; side += 2) {
+        context.save();
+        context.translate(r * 0.62, side * 7);
+        context.rotate(side * jaw);
+        context.beginPath();
+        context.moveTo(-3, 0);
+        context.quadraticCurveTo(9, side * 2, 15, side * 13);
+        context.quadraticCurveTo(6, side * 9, 4, side * 4);
+        context.closePath();
+        context.fill();
+        context.stroke();
+        context.restore();
+      }
+      break;
+    }
+    case "splitter": {
+      const gap = cast === "mitosis" && ball.animTimer > 0
+        ? 2.6 * Math.sin(progress * Math.PI) : 0;
+      context.strokeStyle = "#4D3D2C";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.arc(-gap, 0, r * 0.76, -1.38, 1.38);
+      context.arc(gap, 0, r * 0.76, Math.PI - 1.38, Math.PI + 1.38);
+      context.stroke();
+      context.strokeStyle = "#2C261F";
+      context.lineWidth = 1.1;
+      context.beginPath();
+      context.moveTo(-r * 0.12 - gap, -r * 0.62);
+      context.lineTo(-r * 0.12 - gap, r * 0.62);
+      context.moveTo(r * 0.12 + gap, -r * 0.62);
+      context.lineTo(r * 0.12 + gap, r * 0.62);
+      context.stroke();
+      if (cast === "detonate" && ball.animTimer > 0) {
+        context.fillStyle = "#E5E7EB";
+        context.beginPath();
+        context.arc(0, 0, 3.2, 0, TAU);
+        context.fill();
+      }
+      break;
+    }
+    case "titan": {
+      const ironclad = ball.status.shieldTimer > 0 || cast === "ironclad";
+      const slam = cast === "shockwave" && ball.animTimer > 0 ? 5 * Math.sin(progress * Math.PI) : 0;
+      const extension = (ironclad ? 13 : 6) - slam;
+      for (let i = 0; i < 4; i += 1) {
+        context.save();
+        context.rotate(i * Math.PI * 0.5 + Math.PI * 0.25);
+        context.strokeStyle = "#282E36";
+        context.lineWidth = 3;
+        context.beginPath();
+        context.moveTo(r * 0.66, 0);
+        context.lineTo(r + extension - 3, 0);
+        context.stroke();
+        context.fillStyle = "#59616D";
+        context.strokeStyle = "#B5BBC4";
+        context.lineWidth = 1.2;
+        context.beginPath();
+        context.moveTo(r - 1, -6);
+        context.lineTo(r + extension - 2, -5);
+        context.lineTo(r + extension + 3, 0);
+        context.lineTo(r + extension - 2, 5);
+        context.lineTo(r - 1, 6);
+        context.closePath();
+        context.fill();
+        context.stroke();
+        context.fillStyle = "#D1D5DA";
+        context.beginPath();
+        context.arc(r + extension - 4, 0, 1.5, 0, TAU);
+        context.fill();
+        context.restore();
+      }
+      break;
+    }
+    case "volt": {
+      context.fillStyle = "#403B2D";
+      context.strokeStyle = "#B59A5D";
+      context.lineWidth = 1.1;
+      for (let side = -1; side <= 1; side += 2) {
+        context.beginPath();
+        context.moveTo(r * 0.46, side * 9);
+        context.lineTo(r + 5, side * 13);
+        context.lineTo(r + 15, side * 10);
+        context.lineTo(r + 5, side * 17);
+        context.closePath();
+        context.fill();
+        context.stroke();
+      }
+      context.strokeStyle = "#A48749";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.arc(0, 0, r * 0.82, -0.62, 0.62);
+      context.arc(0, 0, r * 0.82, Math.PI - 0.62, Math.PI + 0.62);
+      context.stroke();
+      const arcCooldown = ball.abilities[0]?.cooldownRemaining ?? 3;
+      if (arcCooldown < 1.05) {
+        const ready = 1 - Math.max(0, arcCooldown) / 1.05;
+        context.strokeStyle = "rgba(225, 199, 125, " + (0.35 + ready * 0.65) + ")";
+        context.lineWidth = 1.7;
+        for (let i = 0; i < 4; i += 1) {
+          const a = -0.42 + i * 0.28;
+          context.beginPath();
+          context.moveTo(Math.cos(a) * (r + 1), Math.sin(a) * (r + 1));
+          context.lineTo(Math.cos(a) * (r + 4 + ready * 3), Math.sin(a) * (r + 4 + ready * 3));
+          context.stroke();
+        }
+      }
+      if (ball.status.speedBoostTimer > 0 || cast === "overcharge") {
+        context.strokeStyle = "#D9C17D";
+        context.lineWidth = 2;
+        context.beginPath();
+        for (let i = 0; i < 7; i += 1) {
+          const x = r * 0.48 + i * 5;
+          const y = (i % 2 === 0 ? -1 : 1) * (8 + (i % 3) * 3);
+          if (i === 0) context.moveTo(x, y);
+          else context.lineTo(x, y);
+        }
+        context.stroke();
+      }
+      break;
+    }
+    case "phantom": {
+      const phase = ball.status.phaseTimer > 0;
+      const blink = cast === "blink-strike" && ball.animTimer > 0;
+      const lance = blink ? 12 * Math.sin(progress * Math.PI) : 0;
+      context.fillStyle = "#292735";
+      context.strokeStyle = "#77749B";
+      context.lineWidth = 1.2;
+      context.beginPath();
+      context.moveTo(r * 0.34, -r * 0.62);
+      context.quadraticCurveTo(r + 4, -r * 0.44, r + 9 + lance, 0);
+      context.quadraticCurveTo(r + 4, r * 0.44, r * 0.34, r * 0.62);
+      context.quadraticCurveTo(r * 0.62, 0, r * 0.34, -r * 0.62);
+      context.closePath();
+      context.fill();
+      context.stroke();
+      context.strokeStyle = "#343244";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.moveTo(-r * 0.18, -r * 0.54);
+      context.quadraticCurveTo(-r - 9, -r * 0.72, -r - 13, -r * 0.9);
+      context.moveTo(-r * 0.18, r * 0.54);
+      context.quadraticCurveTo(-r - 8, r * 0.72, -r - 12, r * 0.9);
+      context.stroke();
+      if (phase) {
+        context.strokeStyle = "#0D0E11";
+        context.lineWidth = 2;
+        context.setLineDash(MATTE_PHASE_DASH);
+        context.beginPath();
+        context.arc(0, 0, r + 8, 0, TAU);
+        context.stroke();
+        context.setLineDash([]);
+      }
+      break;
+    }
+    case "vortex": {
+      const well = ball.status.gravityWellTimer > 0 || cast === "gravity-well";
+      const repulse = cast === "repulse" && ball.animTimer > 0;
+      const direction = repulse ? -2.5 : well ? -1.6 : 1;
+      context.strokeStyle = "#394C4A";
+      context.lineWidth = 2;
+      context.setLineDash(MATTE_APERTURE_DASH);
+      for (let ring = 0; ring < 2; ring += 1) {
+        const radius = r * (0.65 + ring * 0.2);
+        const rotation = state.elapsed * direction * (ring === 0 ? 2.3 : 1.8) + ring * Math.PI;
+        context.beginPath();
+        context.ellipse(0, 0, radius, radius * 0.72, rotation, -1.08, 1.08);
+        context.stroke();
+        context.beginPath();
+        context.ellipse(0, 0, radius, radius * 0.72, rotation + Math.PI, -1.08, 1.08);
+        context.stroke();
+      }
+      context.setLineDash([]);
+      break;
+    }
+    case "reaper": {
+      const slash = cast === "scythe-slash" && ball.animTimer > 0;
+      const execute = cast === "execute" && ball.animTimer > 0;
+      if (slash) {
+        context.strokeStyle = "#672C35";
+        context.lineWidth = 7;
+        context.beginPath();
+        context.arc(0, 0, r + 17, -0.92 + progress * 0.3, 0.92 + progress * 0.3);
+        context.stroke();
+        context.strokeStyle = "#B16D75";
+        context.lineWidth = 1.3;
+        context.beginPath();
+        context.arc(0, 0, r + 17, -0.85 + progress * 0.3, 0.85 + progress * 0.3);
+        context.stroke();
+      }
+      context.fillStyle = "#49262D";
+      context.strokeStyle = "#A65F68";
+      context.lineWidth = 1.2;
+      context.beginPath();
+      if (execute) {
+        context.moveTo(r * 0.55, -6);
+        context.lineTo(r + 19, 0);
+        context.lineTo(r * 0.55, 6);
+        context.closePath();
+      } else {
+        context.moveTo(r * 0.65, -6);
+        context.quadraticCurveTo(r + 14, -22, r + 21, -3);
+        context.quadraticCurveTo(r + 24, 11, r + 5, 18);
+        context.quadraticCurveTo(r + 11, 2, r * 0.65, -6);
+        context.closePath();
+      }
+      context.fill();
+      context.stroke();
+      break;
+    }
+    case "fury": {
+      const missing = 1 - Math.max(0, ball.hp) / ball.maxHp;
+      const boil = cast === "blood-boil" && ball.animTimer > 0;
+      const extension = 7 + missing * 13 + (boil ? 8 : 0);
+      context.strokeStyle = "#4B3027";
+      context.lineWidth = 3;
+      context.beginPath();
+      context.arc(0, 0, r * 0.8, 0.18, 2.9);
+      context.stroke();
+      context.strokeStyle = "#A5684E";
+      context.lineWidth = 1.4;
+      for (let i = 0; i < 6; i += 1) {
+        const a = i * TAU / 6;
+        context.beginPath();
+        context.moveTo(Math.cos(a) * r * 0.72, Math.sin(a) * r * 0.72);
+        context.lineTo(Math.cos(a) * r * 0.88, Math.sin(a) * r * 0.88);
+        context.stroke();
+      }
+      for (let i = 0; i < 3; i += 1) {
+        const a = [-2.35, -0.72, 0.55][i];
+        context.save();
+        context.rotate(a);
+        context.fillStyle = "#512B23";
+        context.strokeStyle = "#B36D50";
+        context.beginPath();
+        context.moveTo(r - 2, -4);
+        context.lineTo(r + extension * 0.3, -3);
+        context.lineTo(r + extension, 0);
+        context.lineTo(r + extension * 0.3, 3);
+        context.lineTo(r - 2, 4);
+        context.closePath();
+        context.fill();
+        context.stroke();
+        context.restore();
+      }
+      if (boil) {
+        context.strokeStyle = "#D28A65";
+        context.lineWidth = 1.6;
+        for (let i = 0; i < 6; i += 1) {
+          const a = i * TAU / 6;
+          context.beginPath();
+          context.moveTo(Math.cos(a) * (r + 2), Math.sin(a) * (r + 2));
+          context.lineTo(Math.cos(a) * (r + 9), Math.sin(a) * (r + 9));
+          context.stroke();
+        }
+      }
+      break;
+    }
+    case "vector": {
+      const recoil = (cast === "ricochet-bolt" || cast === "recoil-dash")
+        ? (ball.recoilOffset || 0) * 10 : 0;
+      context.save();
+      context.translate(-recoil, 0);
+      context.strokeStyle = "#26343B";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.moveTo(r * 0.28, -10);
+      context.lineTo(r + 19, -10);
+      context.moveTo(r * 0.28, 10);
+      context.lineTo(r + 19, 10);
+      context.stroke();
+      context.fillStyle = "#29434C";
+      context.strokeStyle = "#85A6B0";
+      context.lineWidth = 1.1;
+      context.fillRect(r + 3, -12, 13, 4);
+      context.strokeRect(r + 3, -12, 13, 4);
+      context.fillRect(r + 3, 8, 13, 4);
+      context.strokeRect(r + 3, 8, 13, 4);
+      context.restore();
+      break;
+    }
+    case "pyre": {
+      const outward = cast === "flare-up" && ball.animTimer > 0
+        ? 13 * Math.sin(progress * Math.PI)
+        : cast === "ember-trail" ? 4 : 0;
+      context.strokeStyle = "#4B3026";
+      context.lineWidth = 2.5;
+      context.beginPath();
+      context.arc(0, 0, r * 0.8, -2.72, -0.38);
+      context.stroke();
+      for (let i = 0; i < 3; i += 1) {
+        const a = state.elapsed * (i === 1 ? -0.44 : 0.58) + i * TAU / 3;
+        const orbit = r + 6 + outward + (i === 1 ? 3 : 0);
+        const x = Math.cos(a) * orbit, y = Math.sin(a) * orbit;
+        context.save();
+        context.translate(x, y);
+        context.rotate(a);
+        context.fillStyle = "#71432F";
+        context.strokeStyle = "#C58A62";
+        context.beginPath();
+        context.moveTo(0, -6);
+        context.lineTo(4, 0);
+        context.lineTo(0, 6);
+        context.lineTo(-4, 0);
+        context.closePath();
+        context.fill();
+        context.stroke();
+        context.restore();
+      }
+      break;
+    }
   }
   context.restore();
 }
@@ -1179,6 +1582,8 @@ function drawFighterAccessory(context, ball, opponent, state) {
       drawPyreAccessory(context, ball, state);
       break;
   }
+
+  drawAbilityReactiveHardware(context, ball, opponent, state);
 
   if (ball.status.speedMultiplier < 1) {
     const tickCount = 8;
@@ -1244,6 +1649,144 @@ function drawFaceoffIntro(context, state) {
   context.lineCap = "butt";
 }
 
+
+function drawMatteChassis(context, ball, monochrome) {
+  const x = ball.x, y = ball.y, radius = ball.radius;
+  const ink = "#0D0E11";
+  const phased = ball.status.phaseTimer > 0 && !monochrome;
+
+  if (phased) {
+    context.save();
+    context.globalAlpha = 1;
+    context.beginPath();
+    context.arc(x, y, radius - 1.2, 0, TAU);
+    context.strokeStyle = ink;
+    context.lineWidth = 2.5;
+    context.setLineDash(MATTE_PHASE_DASH);
+    context.stroke();
+    context.setLineDash([]);
+    context.restore();
+    return;
+  }
+
+  context.beginPath();
+  context.arc(x, y, radius, 0, TAU);
+  context.fillStyle = ink;
+  context.fill();
+  context.beginPath();
+  context.arc(x, y, radius - 1.3, 0, TAU);
+  context.fillStyle = monochrome ? ink : ball.color;
+  context.fill();
+  context.beginPath();
+  context.arc(x, y, radius - 2, 0, TAU);
+  context.fillStyle = monochrome ? ink : "rgba(13, 14, 17, 0.12)";
+  context.fill();
+
+  context.save();
+  context.beginPath();
+  context.arc(x, y, radius - 1.5, 0, TAU);
+  context.clip();
+  context.beginPath();
+  context.arc(x + radius * 0.13, y + radius * 0.13, radius * 0.82, -0.18, 1.48);
+  context.strokeStyle = monochrome ? ink : "rgba(13, 14, 17, 0.28)";
+  context.lineWidth = radius * 0.29;
+  context.lineCap = "butt";
+  context.stroke();
+  context.beginPath();
+  context.arc(x, y, radius * 0.82, Math.PI * 1.14, Math.PI * 1.50);
+  context.strokeStyle = monochrome ? ink : "rgba(229, 231, 235, 0.32)";
+  context.lineWidth = monochrome ? 1 : 1.5;
+  context.stroke();
+  context.restore();
+
+  context.save();
+  context.translate(x, y);
+  context.rotate(ball.spinAngle || 0);
+  context.strokeStyle = monochrome ? ink : "#252A32";
+  context.lineWidth = 1.15;
+  context.beginPath();
+  context.arc(0, 0, radius * 0.66, -2.32, -0.72);
+  context.arc(0, 0, radius * 0.66, 0.82, 2.22);
+  context.stroke();
+  context.beginPath();
+  context.moveTo(-radius * 0.57, -radius * 0.22);
+  context.lineTo(-radius * 0.31, -radius * 0.36);
+  context.moveTo(radius * 0.57, radius * 0.22);
+  context.lineTo(radius * 0.31, radius * 0.36);
+  context.stroke();
+  context.strokeStyle = monochrome ? ink : "#343A44";
+  context.lineWidth = 1.8;
+  for (let index = 0; index < 4; index += 1) {
+    const angle = index * Math.PI * 0.5 + Math.PI * 0.25;
+    context.beginPath();
+    context.moveTo(Math.cos(angle) * radius * 0.83, Math.sin(angle) * radius * 0.83);
+    context.lineTo(Math.cos(angle) * radius * 0.94, Math.sin(angle) * radius * 0.94);
+    context.stroke();
+  }
+  context.restore();
+
+  const hpRatio = ball.maxHp > 0 ? ball.hp / ball.maxHp : 1;
+  if (hpRatio < 0.6 && ball.shellFractures) {
+    context.save();
+    context.translate(x, y);
+    context.rotate(ball.spinAngle || 0);
+    context.strokeStyle = ink;
+    context.lineWidth = 1.2;
+    context.lineJoin = "miter";
+    const fractureCount = hpRatio < 0.3 ? 4 : 1;
+    for (let fractureIndex = 0; fractureIndex < fractureCount; fractureIndex += 1) {
+      const points = ball.shellFractures[fractureIndex];
+      context.beginPath();
+      context.moveTo(points[0] * radius, points[1] * radius);
+      for (let pointIndex = 1; pointIndex < 5; pointIndex += 1) {
+        context.lineTo(points[pointIndex * 2] * radius, points[pointIndex * 2 + 1] * radius);
+      }
+      context.stroke();
+      if (hpRatio < 0.3) {
+        const branchX = points[4] * radius, branchY = points[5] * radius;
+        context.beginPath();
+        context.moveTo(branchX, branchY);
+        context.lineTo(branchX * 0.72 - branchY * 0.16, branchY * 0.72 + branchX * 0.16);
+        context.stroke();
+      }
+    }
+    context.restore();
+  }
+
+  context.beginPath();
+  context.arc(x, y, radius - 1.25, 0, TAU);
+  context.lineWidth = 2.5;
+  context.strokeStyle = ink;
+  context.stroke();
+}
+
+function drawRecessedHpBadge(context, ball, monochrome) {
+  const badgeRadius = Math.max(11, ball.radius * 0.44);
+  context.save();
+  context.filter = "none";
+  context.globalAlpha = 1;
+  context.beginPath();
+  context.arc(ball.x, ball.y, badgeRadius, 0, TAU);
+  context.fillStyle = "#0D0E11";
+  context.fill();
+  context.strokeStyle = monochrome ? "#0D0E11" : (ball.outline || "#2A2D36");
+  context.lineWidth = 1;
+  context.stroke();
+  context.beginPath();
+  context.arc(ball.x, ball.y, badgeRadius - 2.1, 0, TAU);
+  context.strokeStyle = "#2A2D36";
+  context.lineWidth = 0.8;
+  context.stroke();
+  context.fillStyle = monochrome
+    ? "#E5E7EB"
+    : ball.hpFlashTimer > 0 ? ball.hpFlashColor : "#E5E7EB";
+  context.font = "800 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillText(String(Math.ceil(ball.hp)), ball.x, ball.y + 0.5);
+  context.restore();
+}
+
 function drawBall(context, ball, opponent, state, monochrome = false) {
   const castProgress = ball.castPulseTimer > 0
     ? 1 - ball.castPulseTimer / 0.2 : 1;
@@ -1257,27 +1800,11 @@ function drawBall(context, ball, opponent, state, monochrome = false) {
   context.rotate(ball.squashAngle || 0);
   context.scale(scaleX, scaleY);
   context.translate(-ball.x, -ball.y);
-  context.globalAlpha = monochrome ? 1 : ball.status.phaseTimer > 0 ? 0.35 : 1;
+  context.filter = monochrome ? "brightness(0)" : "none";
+  context.globalAlpha = monochrome ? 1 : ball.status.phaseTimer > 0 ? 0.2 : 1;
+  drawMatteChassis(context, ball, monochrome);
 
-  context.beginPath();
-  context.arc(ball.x, ball.y, ball.radius, 0, TAU);
-  context.fillStyle = ball.status.hitFlashTimer > 0 ? "#E5E7EB" : ball.color;
-  context.globalAlpha = 1;
-  context.fill();
-
-  if (ball.status.speedMultiplier < 1) {
-    context.beginPath();
-    context.arc(ball.x, ball.y, ball.radius, 0, TAU);
-    context.fillStyle = "rgba(145, 177, 202, 0.17)";
-    context.fill();
-  }
-
-  context.beginPath();
-  context.arc(ball.x, ball.y, ball.radius, 0, TAU);
-  context.lineWidth = 2;
-  context.strokeStyle = ball.status.speedMultiplier < 1 ? "#91AEC5" : ball.outline;
-  context.stroke();
-
+  context.globalAlpha = monochrome ? 1 : ball.status.phaseTimer > 0 ? 0.46 : 1;
   drawArmorAndShield(context, ball);
   drawTelegraphPulse(context, ball);
   drawFighterAccessory(context, ball, opponent, state);
@@ -1285,39 +1812,14 @@ function drawBall(context, ball, opponent, state, monochrome = false) {
   context.globalAlpha = 1;
   context.restore();
 
-  // Keep the HP readout outside all squash/pop transforms for perfect legibility.
-  context.fillStyle = TEXT_COLOR;
-  context.font = "700 20px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
-  context.textAlign = "center";
-  context.textBaseline = "middle";
-  context.fillText(String(Math.ceil(ball.hp)), ball.x, ball.y + 1);
+  // The core readout stays upright and never inherits the chassis spin or squash.
+  context.save();
+  context.filter = "none";
+  drawRecessedHpBadge(context, ball, monochrome);
+  context.restore();
 }
 
-function getVignetteGradients(context, width, height) {
-  const cached = VIGNETTE_CACHE.get(context);
-  if (cached && cached.width === width && cached.height === height) return cached;
-  if (typeof context.createRadialGradient !== "function") return null;
 
-  const centerX = width * 0.5;
-  const centerY = height * 0.5;
-  const radius = Math.hypot(centerX, centerY);
-  const makeGradient = (outerRadius) => {
-    const gradient = context.createRadialGradient(centerX, centerY, 0, centerX, centerY, outerRadius);
-    gradient.addColorStop(0, "rgba(7, 8, 10, 0)");
-    gradient.addColorStop(0.64, "rgba(7, 8, 10, 0)");
-    gradient.addColorStop(0.84, "rgba(7, 8, 10, 0.16)");
-    gradient.addColorStop(1, "rgba(7, 8, 10, 0.78)");
-    return gradient;
-  };
-  const result = {
-    width,
-    height,
-    base: makeGradient(radius),
-    pulse: makeGradient(Math.max(1, radius - 10))
-  };
-  VIGNETTE_CACHE.set(context, result);
-  return result;
-}
 
 function drawCombatBanner(context, state) {
   if (!(state.bannerTimer > 0) || !state.bannerText) return;
@@ -1348,18 +1850,22 @@ function drawCombatBanner(context, state) {
 }
 
 function drawArenaVignette(context, state) {
-  const gradients = getVignetteGradients(context, state.width, state.height);
-  if (!gradients) return;
-  context.globalAlpha = 0.76;
-  context.fillStyle = gradients.base;
-  context.fillRect(0, 0, state.width, state.height);
-  if (state.vignetteTimer > 0) {
-    const pulse = Math.max(0, state.vignetteTimer / 0.12) * (state.vignetteStrength || 0);
-    context.globalAlpha = pulse * 0.5;
-    context.fillStyle = gradients.pulse;
-    context.fillRect(0, 0, state.width, state.height);
+  const pulse = state.vignetteTimer > 0
+    ? Math.max(0, state.vignetteTimer / 0.12) * (state.vignetteStrength || 0)
+    : 0;
+  context.save();
+  context.strokeStyle = "#07080A";
+  for (let layer = 0; layer < 5; layer += 1) {
+    context.globalAlpha = 0.055 + pulse * 0.055 + layer * 0.018;
+    context.lineWidth = 3 + layer * 2 + pulse * 2;
+    context.strokeRect(
+      2 + layer * 3,
+      2 + layer * 3,
+      Math.max(0, state.width - 4 - layer * 6),
+      Math.max(0, state.height - 4 - layer * 6)
+    );
   }
-  context.globalAlpha = 1;
+  context.restore();
 }
 
 export function renderArena(context, state, camera = null) {

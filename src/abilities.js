@@ -1258,6 +1258,8 @@ export function createAbilityStates(archetype) {
 }
 
 export function updateAbilities(ball, opponent, state, deltaTime) {
+  ball.animTimer = Math.max(0, (ball.animTimer || 0) - deltaTime);
+  if (ball.animTimer <= 0) ball.animType = null;
   updateSlowEffects(ball, deltaTime);
   ball.status.armorTimer = Math.max(0, ball.status.armorTimer - deltaTime);
   ball.status.shieldTimer = Math.max(0, ball.status.shieldTimer - deltaTime);
@@ -1296,6 +1298,9 @@ export function updateAbilities(ball, opponent, state, deltaTime) {
     const canCast = definition.canCast?.(context, abilityState) ?? true;
     if (ready && !active && canCast) {
       definition.onCast(context, abilityState);
+      ball.animTimer = 0.34;
+      ball.animType = definition.id;
+      ball.recoilOffset = Math.max(ball.recoilOffset || 0, 1);
       abilityState.cooldownRemaining = definition.cooldown;
       abilityState.flashTimer = 0.42;
     }

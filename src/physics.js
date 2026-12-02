@@ -14,7 +14,7 @@ import {
   updateFighterEntities,
   updateCombatWinner,
   healBall
-} from "./abilities.js?v=12";
+} from "./abilities.js?v=13";
 
 export const ARENA_WIDTH = 540;
 export const ARENA_HEIGHT = 540;
@@ -68,6 +68,34 @@ function recordMotionSample(ball) {
   sample.active = Math.hypot(ball.vx, ball.vy) > ball.baseSpeed * MOTION_SAMPLE_THRESHOLD;
   ball.motionSampleCursor = (ball.motionSampleCursor + 1) % MOTION_SAMPLE_COUNT;
   ball.motionSampleCount = Math.min(MOTION_SAMPLE_COUNT, ball.motionSampleCount + 1);
+}
+
+
+function createShellFractures(ballId, archetypeId) {
+  let seed = (ballId * 2246822519) >>> 0;
+  for (let index = 0; index < archetypeId.length; index += 1) {
+    seed = Math.imul(seed ^ archetypeId.charCodeAt(index), 3266489917) >>> 0;
+  }
+  const fractures = new Array(4);
+  for (let fractureIndex = 0; fractureIndex < 4; fractureIndex += 1) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const baseAngle = (seed / 4294967296) * Math.PI * 2;
+    const points = new Float32Array(10);
+    for (let pointIndex = 0; pointIndex < 5; pointIndex += 1) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const bend = pointIndex === 0 ? 0 : ((seed / 4294967296) - 0.5) * 0.22;
+      const radius = 0.98 - pointIndex * 0.175;
+      const angle = baseAngle + bend;
+      points[pointIndex * 2] = Math.cos(angle) * radius;
+      points[pointIndex * 2 + 1] = Math.sin(angle) * radius;
+    }
+    fractures[fractureIndex] = points;
+  }
+  return fractures;
+}
+
+function addVisualSpinImpulse(ball, impulse) {
+  ball.spinVel = Math.max(-24, Math.min(24, (ball.spinVel || 0) + impulse));
 }
 
 function createWallSegmentState() {
@@ -173,6 +201,19 @@ function updateBallAnimations(ball, dt) {
   }
   ball.castPulseTimer = Math.max(0, ball.castPulseTimer - dt);
   ball.castPulseType = ball.castPulseTimer > 0 ? ball.castPulseType : null;
+
+  const speed = Math.hypot(ball.vx, ball.vy);
+  const targetAngle = speed > 40
+    ? Math.atan2(ball.vy, ball.vx)
+    : opponent ? Math.atan2(opponent.y - ball.y, opponent.x - ball.x) : (ball.aimAngle || 0);
+  const angleDelta = ((targetAngle - (ball.aimAngle || 0) + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+  ball.aimAngle = (ball.aimAngle || 0) + angleDelta * (1 - Math.exp(-9 * dt));
+
+  ball.spinAngle = ((ball.spinAngle || 0) + (ball.spinVel || 0) * dt) % (Math.PI * 2);
+  ball.spinVel = (ball.spinVel || 0) * Math.exp(-3.5 * dt);
+  if (Math.abs(ball.spinVel) < 0.002) ball.spinVel = 0;
+  ball.recoilOffset = (ball.recoilOffset || 0) * Math.exp(-11 * dt);
+  ball.hpFlashTimer = Math.max(0, (ball.hpFlashTimer || 0) - dt);
 }
 
 function acquireParticle(state) {
@@ -453,6 +494,15 @@ function makeBall(id, x, y, archetypeId) {
     motionSamples: createMotionSampleRing(),
     motionSampleCursor: 0,
     motionSampleCount: 0,
+    spinAngle: 0,
+    spinVel: 0,
+    aimAngle: 0,
+    shellFractures: createShellFractures(id, archetype.id),
+    animTimer: 0,
+    animType: null,
+    recoilOffset: 0,
+    hpFlashTimer: 0,
+    hpFlashColor: "#D9534F",
     color: archetype.color,
     outline: archetype.outline,
     scaleX: 1,
@@ -718,6 +768,8 @@ function resolveWallCollision(ball, width, height, state) {
   }
 
   if (bounced) {
+    const tangentSpeed = ball.vx * -normalY + ball.vy * normalX;
+    addVisualSpinImpulse(ball, tangentSpeed / Math.max(1, ball.radius) * 0.52);
     if (normalY === 1) applyWallSegmentImpact(state, 0, ball.x, impactSpeed);
     else if (normalY === -1) applyWallSegmentImpact(state, 2, ball.x, impactSpeed);
     if (normalX === -1) applyWallSegmentImpact(state, 1, ball.y, impactSpeed);
@@ -775,6 +827,10 @@ function resolveBallCollision(state) {
 
   const relativeNormalSpeed = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
   if (relativeNormalSpeed < 0 && !state.winner) {
+    const relativeTangentSpeed = (b.vx - a.vx) * -ny + (b.vy - a.vy) * nx;
+    const visualTorque = relativeTangentSpeed / Math.max(1, (a.radius + b.radius) * 0.5) * 0.34;
+    addVisualSpinImpulse(a, visualTorque);
+    addVisualSpinImpulse(b, -visualTorque);
     a.vx += relativeNormalSpeed * nx;
     a.vy += relativeNormalSpeed * ny;
     b.vx -= relativeNormalSpeed * nx;
@@ -1305,6 +1361,8 @@ export function stepSimulation(
     if (target.hp < beforeHp) {
       const damage = beforeHp - target.hp;
       target.status.hitFlashTimer = 0.075;
+      target.hpFlashTimer = 0.12;
+      target.hpFlashColor = "#D9534F";
       spawnCombatText(state, target.x, target.y - target.radius - 8, "-" + Math.ceil(damage), "#D96B6B", damage >= 10);
       spawnImpactParticles(state, target.x, target.y, "#D6D9DE", 9, 1.2, ball, target);
       queueWeatheringStamp(
@@ -1323,6 +1381,8 @@ export function stepSimulation(
     }
     if (ball.hp > beforeSelfHp) {
       const healed = ball.hp - beforeSelfHp;
+      ball.hpFlashTimer = 0.12;
+      ball.hpFlashColor = "#8FA893";
       if (ball.stats) ball.stats.healingDone += healed;
       queueHpDelta(state, ball, healed, "heal");
       spawnCombatText(state, ball.x, ball.y - ball.radius - 8, "+" + Math.ceil(healed), "#7FA68A");
@@ -1404,7 +1464,7 @@ export function stepSimulation(
   for (let index = 0; index < state.balls.length; index += 1) {
     const ball = state.balls[index];
     updateAbilityAmbientParticles(state, ball, state.balls[1 - index], dt);
-    updateBallAnimations(ball, dt);
+    updateBallAnimations(ball, dt, state.balls[1 - index]);
     const weatheringMotion = ball.status.dashTimer > 0 ||
       ball.status.phantomLungeTimer > 0 || ball.status.surgeTimer > 0;
     if (weatheringMotion) {
